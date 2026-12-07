@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "./AuthContext";
+import { getOrCreatePrimaryProperty } from "../lib/properties";
 import type { Permission } from "./permissions";
 
 export type AccessRow = {
@@ -51,6 +52,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [accessRemoved, setAccessRemoved] = useState(false);
   const hadRowsRef = useRef(false);
+  const provisionTriedRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!session) return;
@@ -59,7 +61,22 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       console.error("[AccessContext] my_access failed", error.message);
       return;
     }
-    const next = (data ?? []) as AccessRow[];
+    let next = (data ?? []) as AccessRow[];
+
+    // A brand-new owner has no property yet, and the code that creates it lives behind this gate —
+    // so provision it here. Only sign-ups carry `property_name` in metadata; invited members don't,
+    // so a revoked invitee still lands on the access-removed screen instead of getting a property.
+    if (next.length === 0 && !provisionTriedRef.current && session.user.user_metadata?.property_name) {
+      provisionTriedRef.current = true;
+      try {
+        await getOrCreatePrimaryProperty();
+        const retry = await supabase.rpc("my_access");
+        if (!retry.error) next = (retry.data ?? []) as AccessRow[];
+      } catch (e) {
+        console.error("[AccessContext] first-property provisioning failed", e);
+      }
+    }
+
     setRows(next);
     setIsReady(true);
 
