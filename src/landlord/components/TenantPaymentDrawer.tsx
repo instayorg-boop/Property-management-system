@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Phone, NotePencil, Plus, CaretDown, CheckCircle, WarningCircle, PencilSimple } from "@phosphor-icons/react";
+import { Phone, CaretDown, CheckCircle, WarningCircle, PencilSimple, UserCircle } from "@phosphor-icons/react";
 import SlideOver from "./SlideOver";
+import Button from "./Button";
 import { useTenants, formatCurrency, type Tenant } from "../TenantsContext";
 import { useSettings } from "../SettingsContext";
+import { calcTotalOwed } from "../invoiceUtils";
 
 function monthLabel(date: Date) {
   return date.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
@@ -30,6 +32,14 @@ const ledgerStatusStyle: Record<string, string> = {
 
 const ledgerStatusLabel: Record<string, string> = { paid: "Paid", overdue: "Overdue", unpaid: "Unpaid", partial: "Partial" };
 
+const methodTagLabel: Record<string, string> = { cash: "Cash", "mobile-money": "Mobile money", "bank-transfer": "Bank transfer", other: "Other" };
+const methodTagStyle: Record<string, string> = {
+  cash: "bg-slate-100 text-slate-600",
+  "mobile-money": "bg-brand-soft text-brand",
+  "bank-transfer": "bg-blue-50 text-blue-600",
+  other: "bg-slate-100 text-slate-600",
+};
+
 export default function TenantPaymentDrawer({
   tenant,
   onClose,
@@ -44,11 +54,19 @@ export default function TenantPaymentDrawer({
   onMoveOut: () => void;
 }) {
   const { updateTenant } = useTenants();
-  const { dueDay } = useSettings();
+  const { dueDay: propertyDueDay } = useSettings();
+  // A tenant can carry their own due day (e.g. billing on their move-in date instead of the
+  // property's shared due day), same fallback TenantProfile.tsx already uses. This card used to
+  // always show the property default here, so a tenant with their own due day saw the wrong next
+  // due date.
+  const dueDay = tenant.dueDay ?? propertyDueDay;
   const [historyFilter, setHistoryFilter] = useState<(typeof historyFilters)[number]>("All");
   const [historyExpanded, setHistoryExpanded] = useState(false);
-  const [noteOpen, setNoteOpen] = useState(!!tenant.notes);
   const [note, setNote] = useState(tenant.notes);
+  const noteDirty = note !== tenant.notes;
+  const saveNote = () => {
+    if (noteDirty) updateTenant(tenant.id, { notes: note });
+  };
 
   const filteredLedger = tenant.ledger.filter((row) => historyFilter === "All" || ledgerStatusLabel[row.status ?? "paid"] === historyFilter);
   const visibleLedger = historyExpanded ? filteredLedger : filteredLedger.slice(0, HISTORY_PAGE_SIZE);
@@ -58,11 +76,13 @@ export default function TenantPaymentDrawer({
   const nextDue = dueDateIn(today.getFullYear(), today.getMonth() + 1, dueDay);
   const currentDue = dueDateIn(today.getFullYear(), today.getMonth(), dueDay);
   const overdueSince = tenant.daysOverdue ? new Date(today.getTime() - tenant.daysOverdue * 86400000) : null;
+  const totalOwed = calcTotalOwed(tenant);
 
   return (
     <SlideOver
       onClose={onClose}
       title={tenant.name}
+      icon={<UserCircle size={22} weight="duotone" />}
       description={`${tenant.room} · ${tenant.roomType}`}
       headerActions={
         <button
@@ -76,20 +96,12 @@ export default function TenantPaymentDrawer({
       }
       footer={
         <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={onMoveOut}
-            className="rounded-lg border border-red-200 py-3 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
-          >
+          <Button variant="danger" onClick={onMoveOut} className="border-red-200 py-3 hover:bg-red-50">
             Move out
-          </button>
-          <button
-            type="button"
-            onClick={onLogPayment}
-            className="rounded-lg bg-brand py-3 text-sm font-medium text-paper transition-transform hover:scale-[1.01]"
-          >
+          </Button>
+          <Button variant="primary" onClick={onLogPayment} className="py-3">
             Log payment
-          </button>
+          </Button>
         </div>
       }
     >
@@ -100,11 +112,12 @@ export default function TenantPaymentDrawer({
             {paidUp
               ? `Paid up for ${monthLabel(today)}`
               : overdueSince
-                ? `${formatCurrency(tenant.owedAmount)} overdue since ${formatDate(overdueSince)}`
-                : `${formatCurrency(tenant.owedAmount)} due`}
+                ? `${formatCurrency(totalOwed)} overdue since ${formatDate(overdueSince)}`
+                : `${formatCurrency(totalOwed)} due`}
           </p>
           <p className={`mt-0.5 text-xs ${paidUp ? "text-emerald-700/70" : "text-amber-700/70"}`}>
             {paidUp ? `Next due ${formatDate(nextDue)}` : overdueSince ? `${tenant.daysOverdue} days overdue` : `Due ${formatDate(currentDue)}`}
+            {!paidUp && totalOwed > tenant.owedAmount && ` · includes ${formatCurrency(totalOwed - tenant.owedAmount)} late penalty`}
           </p>
         </div>
         <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${paidUp ? "bg-emerald-100 text-emerald-600" : "bg-amber-100 text-amber-600"}`}>
@@ -112,53 +125,21 @@ export default function TenantPaymentDrawer({
         </span>
       </div>
 
-      {/* Quick actions — one tap, no leaving this screen */}
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <a
-          href={`tel:${tenant.phones[0] ?? ""}`}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-line bg-paper py-2.5 text-sm font-medium text-ink shadow-sm transition-colors hover:bg-mist"
-        >
-          <Phone size={15} weight="duotone" />
-          Call
-        </a>
-        <button
-          type="button"
-          onClick={() => setNoteOpen((v) => !v)}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-line bg-paper py-2.5 text-sm font-medium text-ink shadow-sm transition-colors hover:bg-mist"
-        >
-          <NotePencil size={15} weight="duotone" />
-          Add note
-        </button>
-        <button
-          type="button"
-          onClick={onLogPayment}
-          className="flex items-center justify-center gap-1.5 rounded-lg bg-brand py-2.5 text-sm font-medium text-paper shadow-sm transition-transform hover:scale-[1.02]"
-        >
-          <Plus size={15} weight="duotone" />
-          Log payment
-        </button>
-      </div>
-
-      {/* Note to self — free text, tucked away until "Add note" is tapped */}
-      {noteOpen && (
-        <div className="mt-3">
-          <p className="mb-1.5 text-xs font-medium text-muted">Note to self</p>
-          <textarea
-            autoFocus
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={() => {
-              if (note !== tenant.notes) updateTenant(tenant.id, { notes: note });
-            }}
-            rows={3}
-            placeholder="e.g. usually pays on the 3rd, prefers mobile money"
-            className="w-full resize-none rounded-lg border border-line px-3 py-2.5 text-sm text-ink outline-none placeholder:text-muted focus:border-brand"
-          />
+      {/* Who this is and how to reach them — the actual number, not just a "Call" button, so it's
+          readable even if you're not calling from this device right now. */}
+      {tenant.phones.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          {tenant.phones.map((phone) => (
+            <a key={phone} href={`tel:${phone}`} className="flex items-center gap-1.5 text-sm font-medium text-ink hover:text-brand">
+              <Phone size={14} weight="duotone" className="text-muted" />
+              {phone}
+            </a>
+          ))}
         </div>
       )}
 
       {/* Facts — the numbers a landlord glances at */}
-      <div className="mt-5 flex items-start justify-between gap-3">
+      <div className="mt-4 flex items-start justify-between gap-3 border-t border-line pt-4">
         <div>
           <p className="text-xs text-muted">Monthly rent</p>
           <p className="mt-0.5 text-sm font-semibold text-ink">{formatCurrency(tenant.rentAmount)}</p>
@@ -173,6 +154,24 @@ export default function TenantPaymentDrawer({
             {tenant.onTimeCount} of {tenant.totalMonthsCount || tenant.onTimeCount} months
           </p>
         </div>
+      </div>
+
+      {/* Notes — always visible, not tucked behind a toggle. Explicit Save button rather than
+          save-on-blur, which was unclear about whether anything had actually been saved. */}
+      <div className="mt-4">
+        <p className="mb-1.5 text-xs font-medium text-muted">Note to self</p>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={2}
+          placeholder="e.g. called 5 Sept, said they'd pay by Friday"
+          className="w-full resize-none rounded-lg border border-transparent bg-mist px-3 py-2.5 text-sm text-ink outline-none placeholder:text-muted focus:ring-2 focus:ring-brand/30"
+        />
+        {noteDirty && (
+          <button type="button" onClick={saveNote} className="mt-1.5 text-xs font-medium text-brand hover:underline">
+            Save note
+          </button>
+        )}
       </div>
 
       {/* Payment history — hairlines only */}
@@ -197,21 +196,32 @@ export default function TenantPaymentDrawer({
       <div className="mt-1 divide-y divide-line">
         {filteredLedger.length === 0 && <p className="py-4 text-sm text-muted">No payments recorded yet.</p>}
         {visibleLedger.map((row, i) => (
-          <div key={`${row.label}-${i}`} className="flex items-center justify-between py-2.5">
+          <div key={`${row.label}-${i}`} className={`flex items-center justify-between py-2.5 ${row.voidedAt ? "opacity-50" : ""}`}>
             <div className="flex items-center gap-1.5">
-              <span className="text-sm text-ink">{row.label}</span>
-              {row.label.toLowerCase().includes("pro-rata") && (
-                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">Pro-rata</span>
+              <span className={`text-sm text-ink ${row.voidedAt ? "line-through" : ""}`}>{row.label}</span>
+              {/* Matches both wordings — older ledger rows were labeled "pro-rata" before that was
+                  reworded to "partial month" for tenants who didn't recognize the term. */}
+              {(row.label.toLowerCase().includes("pro-rata") || row.label.toLowerCase().includes("partial month")) && (
+                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">Partial month</span>
+              )}
+              {/* No badge for rows logged before the method column existed — nothing to show is
+                  more honest than guessing. */}
+              {row.method && (
+                <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${methodTagStyle[row.method]}`}>{methodTagLabel[row.method]}</span>
               )}
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted">
                 {row.paidAmount !== undefined ? `${formatCurrency(row.paidAmount)} of ${formatCurrency(row.amount)}` : formatCurrency(row.amount)}
               </span>
-              {row.status && (
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${ledgerStatusStyle[row.status]}`}>
-                  {ledgerStatusLabel[row.status]}
-                </span>
+              {row.voidedAt ? (
+                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">Voided</span>
+              ) : (
+                row.status && (
+                  <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${ledgerStatusStyle[row.status]}`}>
+                    {ledgerStatusLabel[row.status]}
+                  </span>
+                )
               )}
             </div>
           </div>

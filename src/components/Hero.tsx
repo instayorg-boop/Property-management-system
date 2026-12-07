@@ -1,50 +1,82 @@
-import { Link } from "react-router-dom";
+
+
+import Button from "../landlord/components/Button";
+import { motion } from "framer-motion";
+
 
 export default function Hero() {
   return (
-    <section className="relative overflow-hidden">
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px] opacity-70"
-        style={{
-          background:
-            "radial-gradient(600px 300px at 50% -10%, rgba(20,83,45,0.10), transparent 60%)",
-        }}
-      />
-      <div className="mx-auto grid max-w-6xl items-center gap-8 px-6 pt-8 pb-16 lg:grid-cols-2 lg:gap-2 lg:pt-16 lg:pb-16">
-        <div className="text-center lg:text-left">
-          <h1 className="mx-auto max-w-5xl font-display text-[2.6rem] font-semibold leading-[1.08] tracking-tight sm:text-6xl lg:mx-0 lg:text-5xl">
-            All in one property management system
-          </h1>
+    // Removed overflow-hidden so the image can extend past the bottom
+    <section className="relative bg-slate-900 pt-4 pb-12 sm:pb-16 ">
+     
 
-          <p className="mx-auto mt-5 max-w-xl text-balance text-base text-muted sm:text-lg lg:mx-0">
-            Accounting, rent collection, maintenance, staff, invoices and more, connected in one platform so your team can stop switching between multiple disconnected tools saving hours weekly.
-          </p>
+      {/* Hero Content */}
+      <div className="relative z-10 mx-auto flex max-w-5xl flex-col items-center px-6 pt-10 text-center lg:pt-16">
 
-          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
-            <Link
-              to="/get-started"
-              className="w-full rounded-lg bg-brand px-6 py-3 text-sm font-medium text-paper transition-transform hover:scale-[1.02] sm:w-auto"
-            >
-              Get started free
-            </Link>
-            <Link
-              to="/how-it-works"
-              className="w-full rounded-lg border border-line px-6 py-3 text-sm font-medium text-ink transition-colors hover:bg-mist sm:w-auto"
-            >
-              Watch product tour
-            </Link>
-          </div>
-        </div>
+        {/* Title */}
+        <motion.h1
+          initial={{ opacity: 0, y: 40 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2, duration: 0.8, type: "spring" }}
+          className="max-w-3xl font-display text-3xl font-semibold leading-[1.1] tracking-[-0.04em] text-white sm:text-5xl"
+        >
+          Property software that takes the manual work out of renting.
+        </motion.h1>
 
-        {/* Product mock */}
-        <div className="mx-auto w-full max-w-lg lg:mx-0 lg:max-w-none">
+        {/* Description */}
+        <motion.p
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.45, duration: 0.7, type: "spring" }}
+          className="mt-5 max-w-2xl text-balance text-base text-slate-200 sm:text-lg"
+        >
+          Manage property accounting, rent collection, payroll and maintenance in one place - saving your team hours every week.
+        </motion.p>
+
+        {/* CTA - MOBILE OPTIMIZED SIZE */}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ delay: 0.7, duration: 0.6, type: "spring" }}
+          className="mt-8 flex w-full flex-col items-center justify-center sm:w-auto"
+        >
+          <Button
+            variant="primary"
+            onClick={() => window.location.assign("/get-started")}
+            className="inline-block bg-[#0056D2] hover:bg-[#0041A3] text-white font-medium text-base   shadow-sm hover:shadow transition-all"
+          >
+            Get started free
+          </Button>
+        </motion.div>
+
+        {/* OVERLAPPING PRODUCT IMAGE CONTAINER */}
+        {/* z-20 pushes it above the next section, -mb-* pulls it down outside the Hero */}
+        <div
+          
+          className="relative z-20 mt-12 -mb-28 sm:-mb-36 lg:-mb-80 w-full max-w-4xl"
+        >
+          {/* Dashboard Image */}
           <img
-            src="https://framerusercontent.com/images/DO3QbDKULsSgR1e9sOw6NQAkyZQ.png?scale-down-to=2048&width=5559&height=3306"
-            alt="Instay dashboard"
-            className="w-full"
+            src="https://rlmcuhejgfftcdshbrbe.supabase.co/storage/v1/object/public/Company%20assets/Landing%20page%20illustrations/Hero%20illustration.png"
+            alt="Property management software product dashboard"
+            className="h-auto w-full rounded-b-xl object-cover block"
           />
         </div>
       </div>
+
+      {/* Background Layer */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 1.1, duration: 1 }}
+        className="pointer-events-none absolute inset-0 z-0 h-full w-full overflow-hidden"
+      >
+        <img
+          src="https://rlmcuhejgfftcdshbrbe.supabase.co/storage/v1/object/public/Company%20assets/Untitled%20design%20(6).png"
+          alt="Background pattern"
+          className="h-full w-full object-cover object-center"
+        />
+      </motion.div>
     </section>
   );
 }

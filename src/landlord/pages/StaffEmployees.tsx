@@ -5,8 +5,10 @@ import PageHeader from "../components/PageHeader";
 import Modal from "../components/Modal";
 import SlideOver from "../components/SlideOver";
 import Select from "../components/Select";
+import DatePicker from "../components/DatePicker";
 import { useStaff, type Employee, type PayType, type Gender, type MaritalStatus, type ContractType } from "../StaffContext";
 import { SkeletonRow } from "../components/Skeleton";
+import Button from "../components/Button";
 
 function TpinBadge({ tpin }: { tpin: string | null }) {
   if (tpin) {
@@ -61,7 +63,7 @@ const payTypeLabel: Record<PayType, string> = {
   hourly: "Hourly Rate",
 };
 
-const inputCls = "w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-brand";
+const inputCls = "w-full rounded-lg border border-transparent bg-mist px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand/30";
 const labelCls = "mb-1.5 block text-xs font-medium text-muted";
 
 const formSteps = [
@@ -269,14 +271,13 @@ function EmployeeFormModal({
       footer={
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => setStep((s) => (s === 1 ? 1 : ((s - 1) as 1 | 2 | 3)))}
               disabled={step === 1}
-              className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist disabled:cursor-not-allowed disabled:opacity-40"
             >
               Back
-            </button>
+            </Button>
             <button
               type="button"
               onClick={onClose}
@@ -288,21 +289,13 @@ function EmployeeFormModal({
             </button>
           </div>
           {step < 3 ? (
-            <button
-              type="button"
-              onClick={() => setStep((s) => (s + 1) as 1 | 2 | 3)}
-              className="rounded-lg bg-brand px-5 py-2 text-sm font-medium text-paper transition-transform hover:scale-[1.01]"
-            >
+            <Button variant="primary" className="px-5" onClick={() => setStep((s) => (s + 1) as 1 | 2 | 3)}>
               Next
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              onClick={submit}
-              className="rounded-lg bg-brand px-5 py-2 text-sm font-medium text-paper transition-transform hover:scale-[1.01]"
-            >
+            <Button variant="primary" className="px-5" onClick={submit}>
               {editing ? "Save changes" : "Add staff"}
-            </button>
+            </Button>
           )}
         </div>
       }
@@ -337,7 +330,7 @@ function EmployeeFormModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelCls}>Date of birth</label>
-              <input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} className={inputCls} />
+              <DatePicker value={dateOfBirth} onChange={setDateOfBirth} />
             </div>
             <div>
               <label className={labelCls}>Gender</label>
@@ -389,7 +382,7 @@ function EmployeeFormModal({
           </div>
           <div>
             <label className={labelCls}>Employment start date</label>
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} />
+            <DatePicker value={startDate} onChange={setStartDate} />
             <p className="mt-1 text-xs text-muted">Required for NAPSA registration within 30 days of hire.</p>
           </div>
           <div>
@@ -405,7 +398,7 @@ function EmployeeFormModal({
           {contractType === "fixed-term" && (
             <div>
               <label className={labelCls}>Contract end date</label>
-              <input type="date" value={contractEndDate} onChange={(e) => setContractEndDate(e.target.value)} className={inputCls} />
+              <DatePicker value={contractEndDate} onChange={setContractEndDate} />
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
@@ -457,15 +450,15 @@ function EmployeeFormModal({
             <label className={labelCls}>TPIN</label>
             <div className="flex gap-2">
               <input value={tpin} onChange={(e) => setTpin(e.target.value)} placeholder="1000123456" className={inputCls} />
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                className="shrink-0 gap-1.5 px-3 text-xs"
                 title="ZRA TPIN verification isn't available yet — this will check the number once it is."
                 disabled
-                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium text-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ShieldCheck size={14} weight="duotone" />
                 Verify
-              </button>
+              </Button>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -520,7 +513,7 @@ function EmployeeDetailDrawer({
   onReactivate: () => void;
   onUpdateAllowance: (key: keyof Employee["allowances"], value: number) => void;
 }) {
-  const rowInputCls = "w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand";
+  const rowInputCls = "w-full rounded-lg border border-transparent bg-mist px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/30";
 
   return (
     <SlideOver
@@ -530,21 +523,17 @@ function EmployeeDetailDrawer({
       footer={
         employee.active ? (
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onDelete} className="rounded-lg px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50">
+            <Button variant="danger" onClick={onDelete}>
               Delete
-            </button>
-            <button type="button" onClick={onEdit} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist">
+            </Button>
+            <Button variant="secondary" onClick={onEdit}>
               Edit
-            </button>
+            </Button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={onReactivate}
-            className="w-full rounded-lg bg-brand py-3 text-sm font-medium text-paper transition-transform hover:scale-[1.01]"
-          >
+          <Button variant="primary" className="w-full py-3" onClick={onReactivate}>
             Reactivate
-          </button>
+          </Button>
         )
       }
     >
@@ -552,7 +541,7 @@ function EmployeeDetailDrawer({
         {!employee.active && (
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Inactive</span>
         )}
-        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${payTypeStyle[employee.payType]}`}>
+        <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${payTypeStyle[employee.payType]}`}>
           {payTypeLabel[employee.payType]}
         </span>
         <TpinBadge tpin={employee.tpin} />
@@ -673,16 +662,12 @@ function ConfirmDeleteModal({
       title="Remove staff member?"
       footer={
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist">
+          <Button variant="secondary" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-paper transition-colors hover:bg-red-700"
-          >
+          </Button>
+          <Button variant="danger" onClick={onConfirm}>
             Delete
-          </button>
+          </Button>
         </div>
       }
     >
@@ -714,7 +699,7 @@ export default function StaffEmployees() {
 
   return (
     <>
-      <PageHeader title="Employees" />
+      <PageHeader title="Employees" description="Manage your staff records and employment details." />
 
       <div className="space-y-4 px-4 sm:px-8 pb-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -733,19 +718,18 @@ export default function StaffEmployees() {
               Show inactive
             </label>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="primary"
             onClick={() => {
               setEditing(null);
               setShowForm(true);
             }}
-            className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-paper transition-transform hover:scale-[1.02]"
           >
             + Add staff
-          </button>
+          </Button>
         </div>
 
-        <div className="overflow-x-auto rounded-lg border border-line">
+        <div className="overflow-x-auto rounded-xl border border-line">
           <table className="w-full table-fixed text-left text-sm">
             <colgroup>
               <col className="w-64" />
@@ -755,25 +739,25 @@ export default function StaffEmployees() {
               <col className="w-40" />
               <col className="w-16" />
             </colgroup>
-            <thead className="bg-mist text-xs text-muted">
+            <thead className="border-b border-line bg-paper text-[10.5px] text-muted uppercase">
               <tr>
-                <th className="px-4 py-3 font-medium">Employee</th>
-                <th className="px-4 py-3 font-medium">Contact</th>
-                <th className="px-4 py-3 font-medium">Pay setup</th>
-                <th className="px-4 py-3 font-medium">Start date</th>
-                <th className="px-4 py-3 font-medium">Compliance</th>
-                <th className="px-4 py-3 font-medium"></th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Employee</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Contact</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Pay setup</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Start date</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Compliance</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold"></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-line">
               {!isReady && Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} cols={6} />)}
               {isReady && filtered.map((e) => (
                 <tr
                   key={e.id}
                   onClick={() => setSelectedId(e.id)}
-                  className={`cursor-pointer border-t border-line transition-colors hover:bg-mist ${!e.active ? "opacity-50" : ""}`}
+                  className={`cursor-pointer transition-colors duration-200 ease-in-out hover:bg-mist ${!e.active ? "opacity-50" : ""}`}
                 >
-                  <td className="px-4 py-3">
+                  <td className="px-6 py-4">
                     <div className="flex items-center gap-2.5">
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-mist text-[10px] font-semibold text-muted">
                         {e.name.split(" ").map((s) => s[0]).join("")}
@@ -787,7 +771,7 @@ export default function StaffEmployees() {
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-muted">
+                  <td className="px-6 py-4 text-muted">
                     {e.phone ? (
                       <span className="flex items-center gap-1.5">
                         <PhoneIcon size={12} weight="duotone" className="shrink-0" />
@@ -797,8 +781,8 @@ export default function StaffEmployees() {
                       "—"
                     )}
                   </td>
-                  <td className="px-4 py-3">
-                    <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${payTypeStyle[e.payType]}`}>
+                  <td className="px-6 py-4">
+                    <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${payTypeStyle[e.payType]}`}>
                       {payTypeLabel[e.payType]}
                     </span>
                     <p className="mt-1 text-xs text-muted">
@@ -815,8 +799,8 @@ export default function StaffEmployees() {
                             : "—"}
                     </p>
                   </td>
-                  <td className="px-4 py-3 text-muted">{formatDate(e.startDate)}</td>
-                  <td className="px-4 py-3">
+                  <td className="px-6 py-4 text-muted">{formatDate(e.startDate)}</td>
+                  <td className="px-6 py-4">
                     <div className="flex flex-col gap-0.5">
                       <TpinBadge tpin={e.tpin} />
                       {!e.nrc && (
@@ -826,7 +810,7 @@ export default function StaffEmployees() {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-6 py-4 text-right">
                     {e.active && (
                       <button
                         type="button"

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import SearchInput from "../components/SearchInput";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Warning as AlertTriangle,
@@ -13,7 +14,6 @@ import {
   Money as Banknote,
   CaretLeft,
   CaretRight,
-  MagnifyingGlass,
 } from "@phosphor-icons/react";
 import PageHeader from "../components/PageHeader";
 import SlideOver from "../components/SlideOver";
@@ -23,6 +23,7 @@ import SectionLabel from "../components/SectionLabel";
 import { useExpenses } from "../ExpensesContext";
 import { useSettings } from "../SettingsContext";
 import { Skeleton, SkeletonRow } from "../components/Skeleton";
+import Button from "../components/Button";
 import {
   useStaff,
   currency,
@@ -47,7 +48,7 @@ const payTypeMeta: Record<Employee["payType"], { label: string; style: string }>
 function PayTypeBadge({ payType }: { payType: Employee["payType"] }) {
   const meta = payTypeMeta[payType];
   return (
-    <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${meta.style}`}>{meta.label}</span>
+    <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${meta.style}`}>{meta.label}</span>
   );
 }
 
@@ -127,7 +128,7 @@ function EmployeeDrawer({
   onUpdateDaysWorked: (value: number) => void;
 }) {
   const inputCls =
-    "w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand disabled:bg-mist disabled:text-muted";
+    "w-full rounded-lg border border-transparent bg-mist px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/30 disabled:bg-mist disabled:text-muted";
 
   return (
     <SlideOver onClose={onClose} title={employee.name} description={employee.role}>
@@ -220,16 +221,12 @@ function ConfirmApproveModal({
       title="Approve & lock payroll?"
       footer={
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist">
+          <Button variant="secondary" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-paper"
-          >
+          </Button>
+          <Button variant="primary" onClick={onConfirm}>
             Approve & lock
-          </button>
+          </Button>
         </div>
       }
     >
@@ -251,13 +248,9 @@ function FilingDrawer({ run, onClose, onSavePrns }: { run: PayrollRun; onClose: 
       title={run.period}
       description="Send to government and pay staff"
       footer={
-        <button
-          type="button"
-          onClick={() => onSavePrns(prns)}
-          className="w-full rounded-lg bg-brand py-3 text-sm font-medium text-paper transition-transform hover:scale-[1.01]"
-        >
+        <Button variant="primary" className="w-full py-3" onClick={() => onSavePrns(prns)}>
           Save PRNs
-        </button>
+        </Button>
       }
     >
       <div className="flex items-center gap-2 text-emerald-600">
@@ -276,15 +269,10 @@ function FilingDrawer({ run, onClose, onSavePrns }: { run: PayrollRun; onClose: 
           { label: "e-NHIMA Schedule (CSV)" },
           { label: "Bank Batch Payment File (CSV/TXT)" },
         ].map((d) => (
-          <button
-            key={d.label}
-            type="button"
-            onClick={() => window.print()}
-            className="flex items-center justify-center gap-2 rounded-lg border border-line px-3 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-mist"
-          >
+          <Button key={d.label} variant="secondary" className="justify-center gap-2 py-2.5" onClick={() => window.print()}>
             <FileText className="h-4 w-4" />
             {d.label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -296,7 +284,7 @@ function FilingDrawer({ run, onClose, onSavePrns }: { run: PayrollRun; onClose: 
             value={prns.zra}
             onChange={(e) => setPrns((p) => ({ ...p, zra: e.target.value }))}
             placeholder="Paste PRN"
-            className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
+            className="w-full rounded-lg border border-transparent bg-mist px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/30"
           />
         </div>
         <div>
@@ -305,7 +293,7 @@ function FilingDrawer({ run, onClose, onSavePrns }: { run: PayrollRun; onClose: 
             value={prns.napsa}
             onChange={(e) => setPrns((p) => ({ ...p, napsa: e.target.value }))}
             placeholder="Paste PRN"
-            className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
+            className="w-full rounded-lg border border-transparent bg-mist px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/30"
           />
         </div>
         <div>
@@ -314,7 +302,7 @@ function FilingDrawer({ run, onClose, onSavePrns }: { run: PayrollRun; onClose: 
             value={prns.nhima}
             onChange={(e) => setPrns((p) => ({ ...p, nhima: e.target.value }))}
             placeholder="Paste PRN"
-            className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
+            className="w-full rounded-lg border border-transparent bg-mist px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/30"
           />
         </div>
       </div>
@@ -420,7 +408,7 @@ export default function StaffPayroll() {
 
   return (
     <>
-      <PageHeader title="Payroll" />
+      <PageHeader title="Payroll" description="Run payroll and track staff compensation." />
 
       <div className="space-y-6 px-4 sm:px-8 pb-10">
         <div className="flex rounded-lg border border-line p-0.5 w-fit">
@@ -467,14 +455,10 @@ export default function StaffPayroll() {
                   {statusMeta[status].label}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={mainAction}
-                className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-paper transition-transform hover:scale-[1.02]"
-              >
+              <Button variant="primary" className="gap-2 py-2.5" onClick={mainAction}>
                 {status === "processed" && <Download className="h-4 w-4" />}
                 {mainActionLabel}
-              </button>
+              </Button>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -541,20 +525,9 @@ export default function StaffPayroll() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 w-fit">
-              <MagnifyingGlass size={16} weight="bold" className="text-muted" />
-              <input
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search by name or role"
-                className="w-56 bg-transparent text-sm outline-none placeholder:text-muted"
-              />
-            </div>
+            <SearchInput value={query} onChange={(v) => { setQuery(v); setPage(1); }} placeholder="Search by name or role" className="w-64" />
 
-            <div className="overflow-x-auto rounded-lg border border-line bg-paper">
+            <div className="overflow-x-auto rounded-xl border border-line bg-paper">
               <table className="w-full table-fixed text-left text-sm">
                 <colgroup>
                   <col className="w-56" />
@@ -563,16 +536,16 @@ export default function StaffPayroll() {
                   <col className="w-28" />
                   <col className="w-16" />
                 </colgroup>
-                <thead className="bg-mist text-xs text-muted">
+                <thead className="border-b border-line bg-paper text-[10.5px] text-muted uppercase">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Employee</th>
-                    <th className="px-4 py-3 font-medium">Pay type</th>
-                    <th className="px-4 py-3 font-medium">Pay before deductions</th>
-                    <th className="px-4 py-3 font-medium">Pay after deductions</th>
-                    <th className="px-4 py-3 font-medium"></th>
+                    <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Employee</th>
+                    <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Pay type</th>
+                    <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Pay before deductions</th>
+                    <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Pay after deductions</th>
+                    <th className="px-4 pt-[11px] pb-2.5 font-bold"></th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-line">
                   {!isReady && Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} cols={5} />)}
                   <AnimatePresence initial={false}>
                     {isReady && pageRows.map((e) => (
@@ -583,20 +556,20 @@ export default function StaffPayroll() {
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={() => setSelectedId(e.id)}
-                        className="cursor-pointer border-t border-line transition-colors hover:bg-mist"
+                        className="cursor-pointer transition-colors duration-200 ease-in-out hover:bg-mist"
                       >
-                        <td className="px-4 py-3">
+                        <td className="px-6 py-4">
                           <div className="flex items-center gap-2">
                             <TpinAlert employee={e} />
                             <span className="truncate font-medium text-ink">{e.name}</span>
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-6 py-4">
                           <PayTypeBadge payType={e.payType} />
                         </td>
-                        <td className="px-4 py-3 text-muted">{currency(grossPay(e))}</td>
-                        <td className="px-4 py-3 font-semibold text-ink">{currency(netPay(e))}</td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-6 py-4 text-muted">{currency(grossPay(e))}</td>
+                        <td className="px-6 py-4 font-semibold text-ink">{currency(netPay(e))}</td>
+                        <td className="px-6 py-4 text-right">
                           <button
                             type="button"
                             aria-label={`Adjust ${e.name}`}
@@ -643,7 +616,7 @@ export default function StaffPayroll() {
         )}
 
         {pageTab === "history" && (
-          <div className="overflow-x-auto rounded-lg border border-line bg-paper">
+          <div className="overflow-x-auto rounded-xl border border-line bg-paper">
             <table className="w-full table-fixed text-left text-sm">
               <colgroup>
                 <col />
@@ -651,22 +624,22 @@ export default function StaffPayroll() {
                 <col className="w-32" />
                 <col className="w-28" />
               </colgroup>
-              <thead className="bg-mist text-xs text-muted">
+              <thead className="border-b border-line bg-paper text-[10.5px] text-muted uppercase">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Period</th>
-                  <th className="px-4 py-3 font-medium">Employees paid</th>
-                  <th className="px-4 py-3 font-medium">Total cost</th>
-                  <th className="px-4 py-3 font-medium"></th>
+                  <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Period</th>
+                  <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Employees paid</th>
+                  <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Total cost</th>
+                  <th className="px-4 pt-[11px] pb-2.5 font-bold"></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-line">
                 {!isReady && Array.from({ length: 4 }).map((_, i) => <SkeletonRow key={i} cols={4} />)}
                 {isReady && payrollRuns.map((r) => (
-                  <tr key={r.id} onClick={() => setOpenRunId(r.id)} className="cursor-pointer border-t border-line transition-colors hover:bg-mist">
-                    <td className="px-4 py-3 font-medium text-ink">{r.period}</td>
-                    <td className="px-4 py-3 text-muted">{r.employees.length}</td>
-                    <td className="px-4 py-3 text-muted">{currency(r.totals.employerCost)}</td>
-                    <td className="px-4 py-3 text-right">
+                  <tr key={r.id} onClick={() => setOpenRunId(r.id)} className="cursor-pointer transition-colors duration-200 ease-in-out hover:bg-mist">
+                    <td className="px-6 py-4 font-medium text-ink">{r.period}</td>
+                    <td className="px-6 py-4 text-muted">{r.employees.length}</td>
+                    <td className="px-6 py-4 text-muted">{currency(r.totals.employerCost)}</td>
+                    <td className="px-6 py-4 text-right">
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-600">
                         <Lock className="h-3 w-3" /> Processed
                       </span>

@@ -4,8 +4,10 @@ import { MagnifyingGlass as Search } from "@phosphor-icons/react";
 import PageHeader from "../components/PageHeader";
 import Modal from "../components/Modal";
 import Select from "../components/Select";
+import DatePicker from "../components/DatePicker";
 import { useStaff, type ClockEntry } from "../StaffContext";
 import { SkeletonRow } from "../components/Skeleton";
+import Button from "../components/Button";
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
@@ -48,13 +50,9 @@ function EntryFormModal({
       onClose={onClose}
       title={editing ? "Edit time entry" : "Add time entry"}
       footer={
-        <button
-          type="button"
-          onClick={submit}
-          className="w-full rounded-lg bg-brand py-3 text-sm font-medium text-paper transition-transform hover:scale-[1.01]"
-        >
+        <Button variant="primary" className="w-full py-3" onClick={submit}>
           {editing ? "Save changes" : "Add entry"}
-        </button>
+        </Button>
       }
     >
       <div className="space-y-4">
@@ -64,16 +62,16 @@ function EntryFormModal({
         </div>
         <div>
           <label className="mb-1.5 block text-xs font-medium text-muted">Date</label>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-brand" />
+          <DatePicker value={date} onChange={setDate} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-muted">Hours</label>
-            <input value={hours} onChange={(e) => setHours(e.target.value)} inputMode="decimal" className="w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-brand" />
+            <input value={hours} onChange={(e) => setHours(e.target.value)} inputMode="decimal" className="w-full rounded-lg border border-transparent bg-mist px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-muted">Overtime hours</label>
-            <input value={overtimeHours} onChange={(e) => setOvertimeHours(e.target.value)} inputMode="decimal" className="w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-brand" />
+            <input value={overtimeHours} onChange={(e) => setOvertimeHours(e.target.value)} inputMode="decimal" className="w-full rounded-lg border border-transparent bg-mist px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
         </div>
       </div>
@@ -89,12 +87,12 @@ function ConfirmDeleteModal({ onClose, onConfirm }: { onClose: () => void; onCon
       title="Delete time entry?"
       footer={
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist">
+          <Button variant="secondary" onClick={onClose}>
             Cancel
-          </button>
-          <button type="button" onClick={onConfirm} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-paper transition-colors hover:bg-red-700">
+          </Button>
+          <Button variant="danger" onClick={onConfirm}>
             Delete
-          </button>
+          </Button>
         </div>
       }
     >
@@ -123,7 +121,7 @@ export default function StaffClock() {
 
   return (
     <>
-      <PageHeader title="Clock in & Clock out" />
+      <PageHeader title="Clock in & Clock out" description="Log and review staff attendance." />
 
       <div className="space-y-4 px-4 sm:px-8 pb-10">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -136,24 +134,23 @@ export default function StaffClock() {
               className="w-64 bg-transparent text-sm outline-none placeholder:text-muted"
             />
           </div>
-          <button
-            type="button"
+          <Button
+            variant="primary"
             disabled={hourlyEmployees.length === 0}
             onClick={() => {
               setEditing(null);
               setShowForm(true);
             }}
-            className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-paper transition-transform hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-50"
           >
             + Add entry
-          </button>
+          </Button>
         </div>
 
         <p className="text-xs text-muted">
           Hours logged here are added automatically to each hourly employee's pay.
         </p>
 
-        <div className="overflow-x-auto rounded-lg border border-line">
+        <div className="overflow-x-auto rounded-xl border border-line">
           <table className="w-full table-fixed text-left text-sm">
             <colgroup>
               <col className="w-48" />
@@ -163,34 +160,34 @@ export default function StaffClock() {
               <col className="w-28" />
               <col className="w-16" />
             </colgroup>
-            <thead className="bg-mist text-xs text-muted">
+            <thead className="border-b border-line bg-paper text-[10.5px] text-muted uppercase">
               <tr>
-                <th className="px-4 py-3 font-medium">Employee</th>
-                <th className="px-4 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">Hours</th>
-                <th className="px-4 py-3 font-medium">Overtime</th>
-                <th className="px-4 py-3 font-medium">Source</th>
-                <th className="px-4 py-3 font-medium"></th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Employee</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Date</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Hours</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Overtime</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold tracking-[0.11em] whitespace-nowrap">Source</th>
+                <th className="px-4 pt-[11px] pb-2.5 font-bold"></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-line">
               {!isReady && Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} cols={6} />)}
               {isReady && filtered.map((c) => (
-                <tr key={c.id} className="border-t border-line transition-colors hover:bg-mist">
-                  <td className="truncate px-4 py-3 font-medium text-ink">{employeeName(c.employeeId)}</td>
-                  <td className="px-4 py-3 text-muted whitespace-nowrap">{formatDate(c.date)}</td>
-                  <td className="px-4 py-3 text-muted">{c.hours}</td>
-                  <td className="px-4 py-3 text-muted">{c.overtimeHours > 0 ? c.overtimeHours : "—"}</td>
-                  <td className="px-4 py-3">
+                <tr key={c.id} className="transition-colors duration-200 ease-in-out hover:bg-mist">
+                  <td className="truncate px-6 py-4 font-medium text-ink">{employeeName(c.employeeId)}</td>
+                  <td className="px-6 py-4 text-muted whitespace-nowrap">{formatDate(c.date)}</td>
+                  <td className="px-6 py-4 text-muted">{c.hours}</td>
+                  <td className="px-6 py-4 text-muted">{c.overtimeHours > 0 ? c.overtimeHours : "—"}</td>
+                  <td className="px-6 py-4">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                      className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
                         c.source === "manual" ? "bg-sky-50 text-sky-600" : "bg-violet-50 text-violet-600"
                       }`}
                     >
                       {c.source === "manual" ? "Manual" : "Gatehouse"}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-3">
                       <button
                         type="button"

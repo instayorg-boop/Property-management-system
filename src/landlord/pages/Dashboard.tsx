@@ -1,36 +1,37 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
+import { isResident } from "../../lib/tenants";
+import { useNavigate } from "react-router-dom";
+import { AnimatePresence } from "framer-motion";
 import LogPaymentModal from "../components/LogPaymentModal";
 import TenantSearchDrawer from "../components/TenantSearchDrawer";
 import TenantPaymentDrawer from "../components/TenantPaymentDrawer";
-import TenantFormDrawer from "../components/TenantFormDrawer";
 import MoveOutModal from "../components/MoveOutModal";
 import ExpenseFormDrawer from "../components/ExpenseFormDrawer";
-import PayoutDetailDrawer, { type UpcomingPayout } from "../components/PayoutDetailDrawer";
-import Select, { type SelectOption } from "../components/Select";
-import SlideOver from "../components/SlideOver";
+import { type UpcomingPayout } from "../components/PayoutDetailDrawer";
 import { Skeleton } from "../components/Skeleton";
 import { useTenants, useCollectedRent, formatCurrency, type Tenant } from "../TenantsContext";
-import { useMaintenance } from "../MaintenanceContext";
 import { useRoomsView } from "../RoomsContext";
 import { useSettings } from "../SettingsContext";
-import { useExpenses } from "../ExpensesContext";
+import { useAuth } from "../AuthContext";
+import { useIsOwner } from "../useIsOwner";
+import { useAccess } from "../AccessContext";
+import { getLencoBalance, listCollections, listPayoutRecipients, type CollectionRecord } from "../../lib/payoutApi";
+import { supabase } from "../../lib/supabaseClient";
+import { calcTotalOwed } from "../invoiceUtils";
+import TodaysTasks from "../components/TodaysTasks";
+import { ExpenseDonutCard, ExpenseTrendCard } from "../components/ExpensesBreakdownCard";
 import {
   ArrowRight as ArrowIcon,
-  Wrench as WrenchIcon,
   CheckCircle as CheckCircleIcon,
   Money as CashIcon,
   Receipt as ReceiptIcon,
   UserPlus as UserPlusIcon,
   Plus as PlusIcon,
-  ChartBar as ChartBarIcon,
-  Wallet as WalletIcon,
-  DoorOpen as DoorIcon,
+  Coins,
 } from "@phosphor-icons/react";
+import Button from "../components/Button";
+import DashboardTabs from "../components/DashboardTabs";
 import MetricCard from "../components/MetricCard";
-import SectionLabel from "../components/SectionLabel";
-import SetupChecklist from "../components/SetupChecklist";
 
 type QuickAction = "log-payment" | "add-expense" | "add-tenant";
 
@@ -40,7 +41,7 @@ const quickActions: { label: string; action: QuickAction; Icon: typeof CashIcon 
   { label: "Add tenant", action: "add-tenant", Icon: UserPlusIcon },
 ];
 
-function Greeting({ name, onAction }: { name: string; onAction: (action: QuickAction) => void }) {
+function Greeting({ onAction }: { propertyId: string | null; onAction: (action: QuickAction) => void }) {
   const hour = new Date().getHours();
   const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
 
@@ -49,32 +50,42 @@ function Greeting({ name, onAction }: { name: string; onAction: (action: QuickAc
 
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  const { user } = useAuth();
+  const { landlordName } = useSettings();
+  const isOwner = useIsOwner();
+
+  // Fallback chain: the user's own full name (first word), then — owners only — the property's
+  // landlord name, then the local part of their email. Never undefined: every account has an email.
+  const fullName = (user?.user_metadata as { full_name?: string } | undefined)?.full_name;
+  const firstName =
+    fullName?.trim().split(/\s+/)[0] ||
+    (isOwner ? landlordName?.trim().split(/\s+/)[0] : undefined) ||
+    user?.email?.split("@")[0];
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 bg-paper px-4 pt-5 pb-6 sm:px-8">
+    <div className="flex flex-wrap items-center justify-between gap-4 px-4 pt-5 pb-6 sm:px-8">
       <div>
-        <h1 className="font-display text-xl font-semibold tracking-tight text-ink">
-          Good {part}
-          {name ? `, ${name}` : ""}
+        <h1 className="font-display text-2xl font-semibold tracking-tighter text-ink">
+          Good {part}{firstName ? `, ${firstName}` : ""} 👋🏼
         </h1>
         <p className="mt-0.5 text-sm text-muted">
           {today} · {time}
         </p>
+
       </div>
 
       {/* Desktop: full quick-action row */}
       <div className="hidden gap-2 sm:flex">
         {quickActions.map(({ label, action, Icon }, i) => (
-          <button
+          <Button
             key={label}
-            type="button"
+            variant={i === 0 ? "primary" : "secondary"}
+            size="sm"
             onClick={() => onAction(action)}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-transform hover:scale-[1.02] ${
-              i === 0 ? "bg-brand text-paper" : "border border-line text-ink hover:bg-mist"
-            }`}
           >
-            <Icon size={14} weight="bold" />
+            {i === 0 ? <PlusIcon size={14} weight="bold" /> : <Icon size={14} weight="bold" />}
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -120,31 +131,6 @@ function Greeting({ name, onAction }: { name: string; onAction: (action: QuickAc
   );
 }
 
-const toneDot = { red: "bg-red-400", amber: "bg-amber-400" };
-
-// How many briefing items show inline before the rest move behind "View all" — keeps the card
-// from growing to fit an unbounded list.
-const BRIEFING_VISIBLE_LIMIT = 3;
-
-type BriefingItem = { label: string; detail: string; tone: "red" | "amber"; to: string; tenantId?: string; reportId?: string };
-
-function BriefingRow({ item }: { item: BriefingItem }) {
-  const state = item.reportId ? { openReportId: item.reportId } : item.tenantId ? { openTenantId: item.tenantId } : undefined;
-  return (
-    <Link
-      to={item.to}
-      state={state}
-      className="flex items-center justify-between gap-2 rounded-lg border border-line/70 bg-paper px-3 py-2.5 transition-all hover:border-brand/30 hover:shadow-md"
-    >
-      <div className="flex items-center gap-2 overflow-hidden">
-        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${toneDot[item.tone]}`} />
-        <span className="truncate text-xs font-medium text-ink">{item.label}</span>
-      </div>
-      <span className="shrink-0 text-[11px] font-medium text-muted">{item.detail}</span>
-    </Link>
-  );
-}
-
 function timeAgo(iso: string) {
   const ms = Date.now() - new Date(iso).getTime();
   const minutes = Math.round(ms / 60000);
@@ -155,527 +141,334 @@ function timeAgo(iso: string) {
   return `${days}d ago`;
 }
 
-const collectionRangeOptions: SelectOption[] = [
-  { value: "3", label: "Last 3 months" },
-  { value: "6", label: "Last 6 months" },
-  { value: "12", label: "Last 12 months" },
-];
-
-const statusStyle: Record<string, string> = {
-  Paid: "bg-emerald-50 text-emerald-600",
-  Overdue: "bg-red-50 text-red-600",
-  Partial: "bg-amber-50 text-amber-600",
-  Unpaid: "bg-slate-100 text-slate-600",
-};
-
-const ledgerStatusLabel: Record<string, string> = { paid: "Paid", overdue: "Overdue", partial: "Partial", unpaid: "Unpaid" };
-
 type PaymentStep = "search" | "ledger" | "confirm";
 
 export default function Dashboard() {
-  const { tenants, logPayment, moveOutTenant, isReady: tenantsReady } = useTenants();
-  const { reports } = useMaintenance();
+  const { tenants, logPayments, moveOutTenant, isReady: tenantsReady } = useTenants();
   const rooms = useRoomsView();
-  const { landlordName, managementFeeRate, lencoConnected, bankName, accountNumber, isReady: settingsReady } = useSettings();
-  const { expenses } = useExpenses();
+  const { lencoConnected, bankName, accountNumber, propertyId, isReady: settingsReady } = useSettings();
   const totalCollected = useCollectedRent();
   const navigate = useNavigate();
   const dataReady = tenantsReady && settingsReady;
+  const { can, isOwner: canAccessOwner } = useAccess();
+  // The balance widget (view + fetches) is for payouts.view/payouts.request holders (and owners);
+  // payout_methods.manage alone doesn't earn a spot on the dashboard, per the payouts permission
+  // spec — that permission only covers managing payout methods, not seeing the balance.
+  const canViewPayoutWidget = canAccessOwner || can("payouts.view") || can("payouts.request");
+  const canRequestPayout = canAccessOwner || can("payouts.request");
 
   const roomsOccupied = useMemo(
     () => ({ occupied: rooms.filter((r) => r.status === "occupied").length, total: rooms.length }),
     [rooms]
   );
-
-  // Last 12 real calendar months, built from ledger entry timestamps across every tenant —
-  // replaces what used to be a hardcoded 12-month series.
-  const collections = useMemo(() => {
-    const now = new Date();
-    const months = Array.from({ length: 12 }, (_, i) => {
-      const d = new Date(now.getFullYear(), now.getMonth() - (11 - i), 1);
-      return { key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleDateString("en-US", { month: "short" }), amount: 0 };
-    });
-    const byKey = new Map(months.map((m) => [m.key, m]));
-    for (const t of tenants) {
-      for (const row of t.ledger) {
-        if (!row.createdAt || (row.status !== "paid" && row.status !== "partial")) continue;
-        const created = new Date(row.createdAt);
-        const bucket = byKey.get(`${created.getFullYear()}-${created.getMonth()}`);
-        if (bucket) bucket.amount += row.status === "partial" ? (row.paidAmount ?? 0) : row.amount;
-      }
-    }
-    return months.map(({ label, amount }) => ({ label, amount }));
+  const tenantCount = useMemo(() => {
+    const active = tenants.filter((t) => t.active);
+    const current = active.filter((t) => isResident(t)).length;
+    return { current, movingIn: active.length - current };
   }, [tenants]);
 
-  // Every ledger entry across every tenant, newest first — replaces a hardcoded "recent payments" list.
-  const payments = useMemo(() => {
-    const rows: { tenantId: string; tenant: string; room: string; status: string; date: string; amount: string; createdAt: string }[] = [];
-    for (const t of tenants) {
-      for (const row of t.ledger) {
-        if (!row.createdAt) continue;
-        const collected = row.status === "partial" ? (row.paidAmount ?? 0) : row.amount;
-        rows.push({
-          tenantId: t.id,
-          tenant: t.name,
-          room: t.room,
-          status: ledgerStatusLabel[row.status ?? "paid"] ?? "Paid",
-          date: new Date(row.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
-          amount: `${row.status === "paid" || row.status === "partial" ? "+" : ""}${formatCurrency(collected)}`,
-          createdAt: row.createdAt,
-        });
-      }
-    }
-    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
-  }, [tenants]);
-
-  // Overdue/unpaid tenants and unread maintenance reports, worst first — replaces a hardcoded
-  // briefing list. (No "lease ending soon" category: there's no lease-end date in the data model.)
-  const briefing = useMemo<BriefingItem[]>(() => {
-    const items: BriefingItem[] = tenants
-      .filter((t) => t.active && (t.status === "overdue" || t.status === "unpaid"))
-      .sort((a, b) => (b.daysOverdue ?? 0) - (a.daysOverdue ?? 0))
-      .map((t) => ({
-        label: `${t.name} - ${t.room}`,
-        detail: t.daysOverdue ? `${t.daysOverdue} days overdue` : "Unpaid",
-        tone: "red",
-        to: "/rent",
-        tenantId: t.id,
-      }));
-    for (const r of reports.filter((r) => r.unread)) {
-      items.push({ label: `Maintenance - ${r.location}`, detail: "Unread", tone: "amber", to: "/maintenance", reportId: r.id });
-    }
-    return items;
-  }, [tenants, reports]);
-
-  // Same net-to-owner math as the Owner Payout Statement report: gross rent collected this month,
-  // minus the management fee, minus this month's logged expenses.
-  const payout = useMemo<UpcomingPayout | null>(() => {
-    if (totalCollected <= 0) return null;
-    const now = new Date();
-    const periodKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const expensesTotal = expenses.filter((e) => e.date.startsWith(periodKey)).reduce((sum, e) => sum + e.amount, 0);
-    const netToOwner = totalCollected - totalCollected * managementFeeRate - expensesTotal;
-    return {
-      amount: formatCurrency(netToOwner),
-      date: `As of ${now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`,
-      status: lencoConnected ? "Ready to withdraw" : "Connect a bank account to receive this",
-      bankAccount: lencoConnected && bankName ? `${bankName}${accountNumber ? ` · •••• ${accountNumber.slice(-4)}` : ""}` : "Not connected",
-      schedule: lencoConnected ? "Automatic via Lenco" : "Not set up yet",
+  // What's actually sitting in Lenco, ready to withdraw — real mobile-money collections minus
+  // whatever's already been paid out. Deliberately NOT gross-collected-minus-fee-minus-expenses
+  // (that's the Owner Payout Statement's separate accounting view): a cash payment a landlord logs
+  // manually never touches Lenco, so it has nothing to contribute here, and there's no fee or
+  // expense deduction — this figure is just "how much money can I actually pull out right now."
+  const [lencoAvailable, setLencoAvailable] = useState<number | null>(null);
+  useEffect(() => {
+    if (!propertyId || !canViewPayoutWidget) return;
+    let cancelled = false;
+    getLencoBalance(propertyId)
+      .then(({ available }) => {
+        if (!cancelled) setLencoAvailable(available);
+      })
+      .catch((e) => console.error("Failed to load Lenco balance", e));
+    return () => {
+      cancelled = true;
     };
-  }, [totalCollected, expenses, managementFeeRate, lencoConnected, bankName, accountNumber]);
+  }, [propertyId, canViewPayoutWidget]);
+
+  // Live updates — a mobile-money collection landing (lenco-webhook) or a payout going out changes
+  // this figure, and the card should reflect that without the landlord having to reload the whole
+  // dashboard. Debounced the same way TenantsContext's own ledger subscription is: a collection and
+  // its downstream writes can fire a short burst of change events for one real event, and each one
+  // triggering its own immediate refetch would flicker the balance between intermediate states.
+  useEffect(() => {
+    if (!propertyId || !canViewPayoutWidget) return;
+    let cancelled = false;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const refetch = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        getLencoBalance(propertyId)
+          .then(({ available }) => {
+            if (!cancelled) setLencoAvailable(available);
+          })
+          .catch((e) => console.error("Failed to refresh Lenco balance after a live update", e));
+      }, 250);
+    };
+    const channel = supabase
+      .channel(`lenco-balance:${propertyId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "collections", filter: `property_id=eq.${propertyId}` }, refetch)
+      .on("postgres_changes", { event: "*", schema: "public", table: "payouts", filter: `property_id=eq.${propertyId}` }, refetch)
+      .subscribe();
+    return () => {
+      cancelled = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [propertyId, canViewPayoutWidget]);
+
+  // The last few rent payments that actually landed via mobile money (not cash logged by the
+  // landlord): gives the Online payments card real content instead of sitting mostly empty next
+  // to the Needs-your-attention card.
+  const [recentCollections, setRecentCollections] = useState<CollectionRecord[]>([]);
+  const [collectionsReady, setCollectionsReady] = useState(false);
+  useEffect(() => {
+    if (!propertyId || !canViewPayoutWidget) return;
+    let cancelled = false;
+    listCollections(propertyId, { limit: 5, status: ["successful"] })
+      .then((rows) => {
+        if (!cancelled) {
+          setRecentCollections(rows);
+          setCollectionsReady(true);
+        }
+      })
+      .catch((e) => console.error("Failed to load recent online payments", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [propertyId, canViewPayoutWidget]);
+
+  // `lencoConnected` comes from the `settings` table, which non-owners can't read (it's always
+  // false for them regardless of reality) — same gap Payouts.tsx works around. Whether a payout
+  // recipient already exists is the real, RLS-correct signal, so fall back to it here too rather
+  // than showing "Connect a bank account" to someone who's already fully set up.
+  const [hasPayoutRecipient, setHasPayoutRecipient] = useState(false);
+  useEffect(() => {
+    if (!propertyId || !canViewPayoutWidget) return;
+    let cancelled = false;
+    listPayoutRecipients(propertyId)
+      .then((rows) => {
+        if (!cancelled) setHasPayoutRecipient(rows.length > 0);
+      })
+      .catch((e) => console.error("Failed to load payout recipients", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [propertyId, canViewPayoutWidget]);
+  const isPayoutConnected = lencoConnected || hasPayoutRecipient;
+
+  const payout = useMemo<UpcomingPayout | null>(() => {
+    if (!lencoAvailable || lencoAvailable <= 0) return null;
+    const now = new Date();
+    return {
+      amount: formatCurrency(lencoAvailable),
+      rawAmount: lencoAvailable,
+      propertyId,
+      date: `As of ${now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`,
+      status: isPayoutConnected ? "Ready to transfer" : "Connect a bank account to receive this",
+      bankAccount: isPayoutConnected && bankName ? `${bankName}${accountNumber ? ` · •••• ${accountNumber.slice(-4)}` : ""}` : "Not connected",
+      schedule: isPayoutConnected ? "Automatic online collection" : "Not set up yet",
+    };
+  }, [lencoAvailable, isPayoutConnected, bankName, accountNumber, propertyId]);
 
   const [paymentStep, setPaymentStep] = useState<PaymentStep | null>(null);
   const [payingTenant, setPayingTenant] = useState<Tenant | null>(null);
-  const [editingTenant, setEditingTenant] = useState<Tenant | null>(null);
   const [movingOutTenant, setMovingOutTenant] = useState<Tenant | null>(null);
-  const [addingTenant, setAddingTenant] = useState(false);
   const [addingExpense, setAddingExpense] = useState(false);
-  const [payoutOpen, setPayoutOpen] = useState(false);
-  const [collectionRange, setCollectionRange] = useState("6");
-  const [briefingDrawerOpen, setBriefingDrawerOpen] = useState(false);
-
-  // Unread maintenance reports — hide the whole card when empty.
-  const unreadMaintenance = useMemo(() => reports.filter((r) => r.unread).slice(0, 5), [reports]);
 
   const outstanding = useMemo(() => {
-    const behind = tenants.filter((t) => t.active && (t.status === "overdue" || t.status === "unpaid" || t.status === "partial"));
-    const total = behind.reduce((sum, t) => sum + t.owedAmount, 0);
+    const behind = tenants.filter((t) => isResident(t) && (t.status === "overdue" || t.status === "unpaid" || t.status === "partial"));
+    const total = behind.reduce((sum, t) => sum + calcTotalOwed(t), 0);
     return { total, count: behind.length };
   }, [tenants]);
 
   const handleAction = (action: QuickAction) => {
     if (action === "log-payment") setPaymentStep("search");
-    if (action === "add-tenant") setAddingTenant(true);
+    if (action === "add-tenant") navigate("/tenants/new");
     if (action === "add-expense") setAddingExpense(true);
   };
 
   return (
     <>
-      <Greeting name={landlordName} onAction={handleAction} />
+      <DashboardTabs />
+      <Greeting propertyId={propertyId} onAction={handleAction} />
 
-      <div className="grid grid-cols-1 gap-4 px-4 sm:px-8 pb-10 lg:grid-cols-3">
-        {/* Left / main column */}
-        <div className="space-y-4 lg:col-span-2">
-          {dataReady && <SetupChecklist />}
-
-          {/* Stat cards — card chrome renders immediately; only the figures inside shimmer while loading. */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {!dataReady ? (
-              <div className="rounded-lg border border-line bg-paper p-5">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="mt-3 h-7 w-28" />
-                <Skeleton className="mt-2 h-3 w-32" />
-              </div>
-            ) : (
-              <MetricCard
-                label="Total collected"
-                value={`K${totalCollected.toLocaleString()}`}
-                insight={totalCollected > 0 ? "Trending up this month" : "No payments yet"}
-                caption={totalCollected > 0 ? "Compared to last month" : "Logged payments will show up here"}
-              />
-            )}
-            {!dataReady ? (
-              <div className="rounded-lg border border-line bg-paper p-5">
-                <Skeleton className="h-3 w-28" />
-                <Skeleton className="mt-3 h-7 w-28" />
-                <Skeleton className="mt-2 h-3 w-32" />
-              </div>
-            ) : (
-              <MetricCard
-                label="Outstanding balance"
-                value={`K${outstanding.total.toLocaleString()}`}
-                tone={outstanding.total > 0 ? "danger" : "success"}
-                insight={outstanding.total > 0 ? "Needs your attention" : "Nothing outstanding"}
-                caption={
-                  outstanding.total > 0
-                    ? `${outstanding.count} tenant${outstanding.count === 1 ? "" : "s"} behind on rent`
-                    : "Every active tenant is paid up"
-                }
-              />
-            )}
-            {!dataReady ? (
-              <div className="rounded-lg border border-line bg-paper p-5">
-                <Skeleton className="h-3 w-20" />
-                <Skeleton className="mt-3 h-7 w-20" />
-                <Skeleton className="mt-2 h-3 w-24" />
-              </div>
-            ) : roomsOccupied.total > 0 ? (
-              <MetricCard
-                label="Rooms occupied"
-                value={`${roomsOccupied.occupied} / ${roomsOccupied.total}`}
-                tone={roomsOccupied.occupied === roomsOccupied.total ? "success" : "default"}
-                insight={roomsOccupied.occupied === roomsOccupied.total ? "Fully occupied" : "Room to grow"}
-                caption={`${roomsOccupied.total - roomsOccupied.occupied} room${roomsOccupied.total - roomsOccupied.occupied === 1 ? "" : "s"} empty`}
-              />
-            ) : (
-              <div className="rounded-lg border border-line bg-paper p-5">
-                <p className="text-[13px] font-semibold text-ink/70">Rooms occupied</p>
-                <div className="mt-3 flex items-center gap-2.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mist text-muted">
-                    <DoorIcon size={16} weight="duotone" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-medium text-ink">No rooms yet</p>
-                    <p className="text-[11px] text-muted">Add a room to get started</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Collections chart */}
-          <div className="rounded-lg border border-line bg-paper p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-ink">Collections</p>
-              <Select
-                value={collectionRange}
-                onChange={setCollectionRange}
-                options={collectionRangeOptions}
-                className="py-1.5 text-xs"
-              />
+      {/* Four tiles, always the same four, so the layout is predictable every visit instead of
+          swapping "Rooms occupied" for "Tenants" depending on whether rooms are set up. */}
+      <div className="grid grid-cols-2 gap-3 px-4 sm:grid-cols-4 sm:px-8">
+        {!dataReady ? (
+          <>
+            <div className="rounded-lg border border-line bg-paper p-4">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="mt-2.5 h-6 w-28" />
             </div>
-
-            {!dataReady ? (
-              <div className="mt-6 flex h-48 items-end gap-3 border-l border-line pl-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton key={i} className="w-full" style={{ height: `${30 + ((i * 17) % 60)}%` }} />
-                ))}
-              </div>
-            ) : collections.length === 0 ? (
-              <div className="mt-6 flex h-48 flex-col items-center justify-center gap-3 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-mist text-muted">
-                  <ChartBarIcon size={22} weight="duotone" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-ink">No collections yet</p>
-                  <p className="mt-0.5 text-xs text-muted">Logged payments will show up here month by month.</p>
-                </div>
-              </div>
-            ) : (() => {
-              const visibleCollections = collections.slice(-Number(collectionRange));
-              const maxAmount = Math.max(...visibleCollections.map((m) => m.amount));
-              const chartMax = Math.ceil(maxAmount / 50000) * 50000;
-              const ticks = [4, 3, 2, 1, 0].map((i) => Math.round((chartMax / 4) * i));
-              return (
-                <div className="mt-6 flex h-48 gap-3">
-                  {/* Y-axis */}
-                  <div className="flex h-40 flex-col justify-between pb-6 text-right text-[11px] text-muted">
-                    {ticks.map((t) => (
-                      <span key={t}>K{(t / 1000).toFixed(0)}k</span>
-                    ))}
-                  </div>
-
-                  {/* Bars */}
-                  <div className="relative flex h-40 flex-1 items-end gap-3 border-l border-line pl-3">
-                    {/* Gridlines */}
-                    <div className="pointer-events-none absolute inset-0 left-3 flex flex-col justify-between">
-                      {ticks.map((t) => (
-                        <div key={t} className="border-t border-line/60" />
-                      ))}
-                    </div>
-
-                    <AnimatePresence mode="popLayout" initial={false}>
-                      {visibleCollections.map((m, i) => (
-                        <motion.div
-                          key={`${collectionRange}-${m.label}`}
-                          layout
-                          initial={{ opacity: 0, y: 12 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: 12 }}
-                          transition={{ duration: 0.25, delay: i * 0.04 }}
-                          className="relative flex h-full flex-1 flex-col items-center justify-end gap-2"
-                        >
-                          <motion.span
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            transition={{ delay: i * 0.04 + 0.35, duration: 0.2 }}
-                            className="text-[11px] font-medium text-ink"
-                          >
-                            K{(m.amount / 1000).toFixed(0)}k
-                          </motion.span>
-                          <motion.div
-                            initial={{ height: 0 }}
-                            animate={{ height: `${(m.amount / chartMax) * 100}%` }}
-                            transition={{ duration: 0.5, delay: i * 0.04, ease: [0.16, 1, 0.3, 1] }}
-                            className={`w-full rounded-md ${i === visibleCollections.length - 1 ? "bg-brand" : "bg-ink/15"}`}
-                          />
-                          <span className="absolute -bottom-6 text-[11px] text-muted">{m.label}</span>
-                        </motion.div>
-                      ))}
-                    </AnimatePresence>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* Recent payments table */}
-          <div className="rounded-lg border border-line bg-paper p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-ink">Recent payments</p>
-              <Link to="/rent" className="text-xs font-medium text-brand hover:text-ink">
-                View all
-              </Link>
+            <div className="rounded-lg border border-line bg-paper p-4">
+              <Skeleton className="h-3 w-28" />
+              <Skeleton className="mt-2.5 h-6 w-28" />
             </div>
-
-            {!dataReady ? (
-              <div className="mt-4 space-y-3">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-2.5">
-                    <Skeleton className="h-7 w-7 shrink-0 rounded-full" />
-                    <div className="flex-1 space-y-1.5">
-                      <Skeleton className="h-3 w-1/3" />
-                      <Skeleton className="h-2.5 w-1/5" />
-                    </div>
-                    <Skeleton className="h-3 w-14" />
-                  </div>
-                ))}
-              </div>
-            ) : payments.length === 0 ? (
-              <div className="mt-4 flex flex-col items-center justify-center gap-3 py-10 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-mist text-muted">
-                  <ReceiptIcon size={22} weight="duotone" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-ink">No payments yet</p>
-                  <p className="mt-0.5 text-xs text-muted">Payments you log will show up here.</p>
-                </div>
-              </div>
-            ) : (
-            <div className="overflow-x-auto">
-            <table className="mt-4 w-full text-left text-sm">
-              <thead>
-                <tr className="text-xs text-muted">
-                  <th className="pb-2 font-medium">Tenant</th>
-                  <th className="pb-2 font-medium">Status</th>
-                  <th className="pb-2 font-medium">Date</th>
-                  <th className="pb-2 text-right font-medium">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {payments.map((p, i) => {
-                  return (
-                    <tr
-                      key={`${p.tenantId}-${p.createdAt}-${i}`}
-                      onClick={() => navigate("/rent", { state: { openTenantId: p.tenantId } })}
-                      className="cursor-pointer border-t border-line transition-colors hover:bg-mist"
-                    >
-                      <td className="py-2.5">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-mist text-[10px] font-semibold text-muted">
-                            {p.tenant.split(" ").map((s) => s[0]).join("")}
-                          </div>
-                          <div>
-                            <p className="font-medium text-ink">{p.tenant}</p>
-                            <p className="text-[11px] text-muted">{p.room}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-2.5">
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusStyle[p.status]}`}>
-                          {p.status}
-                        </span>
-                      </td>
-                      <td className="py-2.5 text-muted">{p.date}</td>
-                      <td
-                        className={`py-2.5 text-right font-medium ${
-                          p.amount.startsWith("+") ? "text-emerald-600" : "text-red-600"
-                        }`}
-                      >
-                        {p.amount}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="rounded-lg border border-line bg-paper p-4">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="mt-2.5 h-6 w-20" />
             </div>
-            )}
-          </div>
+            <div className="rounded-lg border border-line bg-paper p-4">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="mt-2.5 h-6 w-20" />
+            </div>
+          </>
+        ) : (
+          <>
+            <MetricCard flat label="Total collected" value={`K${totalCollected.toLocaleString()}`} tone="success" to="/rent" />
+            <MetricCard
+              flat
+              label="Outstanding balance"
+              value={`K${outstanding.total.toLocaleString()}`}
+              tone={outstanding.total > 0 ? "danger" : "success"}
+              to="/rent"
+            />
+            <MetricCard
+              flat
+              label="Rooms occupied"
+              value={roomsOccupied.total > 0 ? `${roomsOccupied.occupied} / ${roomsOccupied.total}` : "Not set up"}
+              to="/rooms"
+            />
+            <MetricCard
+              flat
+              label="Tenants"
+              value={tenantCount.current}
+              caption={tenantCount.movingIn > 0 ? `+${tenantCount.movingIn} moving in` : undefined}
+              to="/tenants"
+            />
+          </>
+        )}
+      </div>
+
+      {/* Two equal-weight cards per row, so no side of the page reads as the "main" column and
+          no card towers over the one next to it, the way the old 2/3-plus-1/3 columns did. */}
+      <div className="mt-4 grid grid-cols-1 gap-4 px-4 sm:px-8 pb-10 lg:grid-cols-2">
+        {/* Today's tasks, in the same card treatment as its neighbors (the component itself is
+            cardless so it can also sit on the dedicated /tasks page without a double border). */}
+        <div className="rounded-lg border border-line bg-paper p-4">
+          {/* The list is decided by the database (detect_* + sync_tasks); Gemini only rewords
+              titles, so nothing here is a model's opinion about what matters. This replaces the
+              old dashboard-tasks card, which asked an LLM to invent the whole list fresh on every
+              dashboard load. */}
+          <TodaysTasks propertyId={propertyId} />
         </div>
 
-        {/* Right column */}
-        <div className="space-y-4">
-          {/* Today's briefing */}
-          <div className="relative overflow-hidden rounded-lg border border-brand/20 bg-linear-to-br from-brand-soft via-brand-soft/70 to-paper p-5 ">
+        {/* Online payments balance — a wallet-card treatment (icon + title header, a distinct
+            shaded balance panel, one full-width primary action) rather than a plain stat tile,
+            since this is the one number on the page that's actually sitting in a payment
+            gateway, ready to be moved, not just a reporting figure. Hidden entirely (not just the
+            button) for anyone without payouts.view/payouts.request — payout_methods.manage alone
+            doesn't earn a spot here. */}
+        {canViewPayoutWidget && (
+        <div className="rounded-lg border border-line bg-paper p-4">
+          <p className="text-xl font-semibold font-display tracking-tight text-ink">Online payments</p>
 
-            <div className="relative">
-              <span className="inline-flex items-center rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-paper">
-                Today&apos;s briefing
-              </span>
-              {!dataReady ? (
-                <div className="mt-4 space-y-2">
-                  <Skeleton className="h-4 w-3/4" />
-                  <Skeleton className="h-9 w-full rounded-lg" />
-                  <Skeleton className="h-9 w-full rounded-lg" />
-                </div>
-              ) : briefing.length === 0 ? (
-                <>
-                  <p className="mt-3 font-display text-lg font-semibold tracking-tight text-ink">
-                    Nothing needs your attention
-                  </p>
-                  <p className="mt-1 text-xs text-muted">Overdue rent, unread maintenance requests, and leases ending soon will show up here.</p>
-                </>
-              ) : (
-                <>
-                  <p className="mt-3 font-display text-lg font-semibold tracking-tight text-ink">
-                    {briefing.length} thing{briefing.length === 1 ? "" : "s"} need{briefing.length === 1 ? "s" : ""} your attention
-                  </p>
-                  <p className="mt-1 text-xs text-muted">Overdue rent, an unread maintenance request, and a lease ending soon.</p>
-                </>
+          {!dataReady ? (
+            <div className="mt-4 space-y-2 rounded-md bg-mist p-5">
+              <Skeleton className="mx-auto h-3 w-24" />
+              <Skeleton className="mx-auto h-8 w-32" />
+              <Skeleton className="mx-auto h-3 w-28" />
+              <Skeleton className="mt-3 h-10 w-full rounded-full" />
+            </div>
+          ) : payout ? (
+            <div className="mt-4 rounded-md bg-mist p-5 text-center">
+              <p className="text-xs font-medium text-muted">Your balance</p>
+
+              <div className="mt-2 flex items-center justify-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-paper">
+                  <Coins size={12} weight="fill" />
+                </span>
+                <p className="font-display text-[28px] leading-none font-bold tracking-tight text-ink">
+                  {payout.amount}
+                </p>
+              </div>
+
+              <p className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+                <CheckCircleIcon size={11} weight="fill" />
+                {payout.status}
+              </p>
+
+              {canRequestPayout && (
+                <Button
+                  variant="primary"
+                  onClick={() => navigate("/online-payments")}
+                  className="mt-5 flex w-full items-center justify-center gap-1.5"
+                >
+                  Transfer to bank
+                  <ArrowIcon size={14} weight="bold" />
+                </Button>
               )}
+            </div>
+          ) : (
+            <div className="mt-4 flex flex-col items-center justify-center gap-2 rounded-md bg-mist p-6 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-paper text-muted">
+                <Coins size={22} weight="duotone" />
+              </span>
+              <p className="text-sm font-semibold text-ink">Nothing to transfer yet</p>
+              <p className="max-w-[220px] text-xs text-muted">
+                Rent collected automatically will show up here.
+              </p>
+            </div>
+          )}
 
-              <div className="mt-4 space-y-2">
-                {briefing.slice(0, BRIEFING_VISIBLE_LIMIT).map((item) => (
-                  <BriefingRow key={item.label} item={item} />
+          {/* Recent transactions: the last few rent payments that landed via mobile money,
+              separate from the balance above since a payment can land, then already be
+              transferred out, and both are worth seeing. */}
+          <div className="mt-5 border-t border-line/70 pt-4">
+            <p className="text-xs font-semibold text-ink/70">Recent transactions</p>
+
+            {!collectionsReady ? (
+              <div className="mt-2.5 divide-y divide-line/70">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <Skeleton className="h-3.5 w-2/3" />
+                      <Skeleton className="mt-1.5 h-2.5 w-1/3" />
+                    </div>
+                    <Skeleton className="h-3.5 w-14" />
+                  </div>
                 ))}
               </div>
-
-              {briefing.length > BRIEFING_VISIBLE_LIMIT && (
-                <button
-                  type="button"
-                  onClick={() => setBriefingDrawerOpen(true)}
-                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium text-brand hover:bg-paper/60"
-                >
-                  View all {briefing.length}
-                  <ArrowIcon size={14} weight="bold" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Upcoming payout */}
-          <div className="rounded-lg border border-line bg-paper p-5">
-            <SectionLabel>Your next payout</SectionLabel>
-            {!dataReady ? (
-              <div className="mt-3 space-y-2">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-3 w-full" />
-                <Skeleton className="h-3 w-1/2" />
-                <Skeleton className="mt-2 h-8 w-full rounded-lg" />
-              </div>
-            ) : payout ? (
-              <>
-                <p className="mt-2 font-display text-base font-semibold text-ink">{payout.status}</p>
-                <p className="mt-1 text-xs text-muted">{payout.amount} will be paid into your bank account.</p>
-                <p className="mt-3 text-sm font-medium text-ink">{payout.date}</p>
-                <button
-                  type="button"
-                  onClick={() => setPayoutOpen(true)}
-                  className="mt-4 block w-full rounded-lg bg-mist py-2 text-center text-xs font-medium text-ink transition-colors hover:bg-line/40"
-                >
-                  See payout details
-                </button>
-              </>
+            ) : recentCollections.length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted">No online payments yet.</p>
             ) : (
-              <div className="flex flex-col items-center justify-center gap-3 py-6 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-mist text-muted">
-                  <WalletIcon size={22} weight="duotone" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-ink">No payout scheduled</p>
-                  <p className="mt-0.5 text-xs text-muted">Once you start collecting rent, your next payout will appear here.</p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Maintenance inbox preview */}
-          <div className="rounded-lg border border-line bg-paper p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-ink">Maintenance requests</p>
-              {unreadMaintenance.length > 0 && (
-                <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-600">
-                  {unreadMaintenance.length} new
-                </span>
-              )}
-            </div>
-
-            {unreadMaintenance.length > 0 ? (
               <>
-                <div className="mt-3 space-y-3">
-                  {unreadMaintenance.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => navigate("/maintenance", { state: { openReportId: r.id } })}
-                      className="flex w-full items-start gap-2.5 rounded-lg text-left transition-colors hover:bg-mist"
-                    >
-                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-mist text-muted">
-                        <WrenchIcon size={14} weight="duotone" />
-                      </span>
+                <div className="mt-1 divide-y divide-line/70">
+                  {recentCollections.slice(0, 3).map((c) => (
+                    <div key={c.id} className="flex items-center justify-between gap-3 py-2.5">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-semibold text-ink">{r.location}</p>
-                          <span className="text-[11px] text-muted">· {timeAgo(r.submittedAt)}</span>
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-muted">{r.description}</p>
+                        <p className="truncate text-[13px] font-medium text-ink">{c.tenantName ?? c.phone}</p>
+                        <p className="text-[11px] text-muted">
+                          {timeAgo(c.createdAt)} · {c.operator.toUpperCase()}
+                        </p>
                       </div>
-                    </button>
+                      <p className="shrink-0 text-[13px] font-semibold text-emerald-600">+K{c.amount.toLocaleString()}</p>
+                    </div>
                   ))}
                 </div>
-
-                <Link
-                  to="/maintenance"
-                  className="mt-4 flex items-center justify-center gap-1.5 rounded-lg bg-mist py-2 text-xs font-medium text-ink transition-colors hover:bg-line/40"
-                >
-                  View all
-                  <ArrowIcon size={14} weight="bold" />
-                </Link>
+                {recentCollections.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/online-payments")}
+                    className="mt-2 flex w-full items-center justify-center gap-1 py-1.5 text-xs font-medium text-brand hover:underline"
+                  >
+                    View all online payments
+                    <ArrowIcon size={12} weight="bold" />
+                  </button>
+                )}
               </>
-            ) : (
-              <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-500">
-                  <CheckCircleIcon size={24} weight="duotone" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-ink">All caught up</p>
-                  <p className="mt-0.5 text-xs text-muted">No open maintenance requests right now.</p>
-                </div>
-              </div>
             )}
           </div>
         </div>
+        )}
+
+        {/* Expenses this month, split into two equal-height cards instead of one tall one: the
+            category donut on its own (room to grow bigger, legend stacked below it) and the
+            collected-vs-expenses trend as its own bar chart next to it. */}
+        <ExpenseDonutCard />
+        <ExpenseTrendCard />
       </div>
 
       <AnimatePresence>
@@ -684,7 +477,7 @@ export default function Dashboard() {
             onClose={() => setPaymentStep(null)}
             onPick={(t) => {
               setPayingTenant(t);
-              setPaymentStep("ledger");
+              setPaymentStep("confirm");
             }}
           />
         )}
@@ -696,24 +489,38 @@ export default function Dashboard() {
               setPayingTenant(null);
             }}
             onLogPayment={() => setPaymentStep("confirm")}
-            onEdit={() => setEditingTenant(payingTenant)}
+            onEdit={() => navigate(`/tenants/${payingTenant.portalToken}/edit`)}
             onMoveOut={() => setMovingOutTenant(payingTenant)}
           />
         )}
         {paymentStep === "confirm" && payingTenant && (
           <LogPaymentModal
             tenantName={payingTenant.name}
-            room={`${payingTenant.room} · ${payingTenant.roomType}`}
-            outstanding={payingTenant.owedAmount || payingTenant.rentAmount}
-            onClose={() => setPaymentStep("ledger")}
-            onConfirm={() => {
-              logPayment(payingTenant.id, payingTenant.owedAmount || payingTenant.rentAmount);
+            room={[payingTenant.room, payingTenant.roomType].filter(Boolean).join(" · ") || "No unit"}
+            outstanding={calcTotalOwed(payingTenant) || payingTenant.rentAmount}
+            rentAmount={payingTenant.rentAmount}
+            ledger={payingTenant.ledger}
+            moveInDate={payingTenant.moveInDate}
+            onClose={() => {
+              setPaymentStep(null);
+              setPayingTenant(null);
+            }}
+            onConfirm={(payments) => {
+              logPayments(
+                payingTenant.id,
+                payments.map((payment) => ({
+                  amount: payment.amount,
+                  label: payment.label,
+                  method: payment.method === "mobile" ? "mobile-money" : "cash",
+                  paidAt: payment.date,
+                  chargeId: payment.chargeId,
+                })),
+              );
               setPaymentStep(null);
               setPayingTenant(null);
             }}
           />
         )}
-        {editingTenant && <TenantFormDrawer editing={editingTenant} onClose={() => setEditingTenant(null)} />}
         {movingOutTenant && (
           <MoveOutModal
             tenant={movingOutTenant}
@@ -727,22 +534,7 @@ export default function Dashboard() {
           />
         )}
 
-        {addingTenant && <TenantFormDrawer editing={null} onClose={() => setAddingTenant(false)} />}
         {addingExpense && <ExpenseFormDrawer editing={null} onClose={() => setAddingExpense(false)} />}
-        {payoutOpen && payout && <PayoutDetailDrawer payout={payout} onClose={() => setPayoutOpen(false)} />}
-        {briefingDrawerOpen && (
-          <SlideOver
-            onClose={() => setBriefingDrawerOpen(false)}
-            title="Today's briefing"
-            description={`${briefing.length} thing${briefing.length === 1 ? "" : "s"} need${briefing.length === 1 ? "s" : ""} your attention`}
-          >
-            <div className="space-y-2">
-              {briefing.map((item) => (
-                <BriefingRow key={item.label} item={item} />
-              ))}
-            </div>
-          </SlideOver>
-        )}
       </AnimatePresence>
     </>
   );

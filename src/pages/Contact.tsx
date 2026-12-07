@@ -1,68 +1,102 @@
-import PageShell from "../components/PageShell";
+import { Mail, MessageSquare, Phone, ArrowUpRight } from "lucide-react";
 
-export default function Contact() {
+import Background from "../components/Background";
+import Footer from "../components/Footer";
+import Nav from "../components/Nav";
+import { SUPPORT_PHONE_DISPLAY, SUPPORT_PHONE_TEL, SUPPORT_EMAIL, SUPPORT_WHATSAPP_URL, supportWhatsappUrl } from "../lib/supportContact";
+
+const CONTACT_LINES = [
+  {
+    icon: MessageSquare,
+    label: "WhatsApp",
+    value: "Message us directly",
+    href: SUPPORT_WHATSAPP_URL,
+    note: "Usually the fastest way to reach us.",
+  },
+  {
+    icon: Mail,
+    label: "Email",
+    value: SUPPORT_EMAIL,
+    href: `mailto:${SUPPORT_EMAIL}`,
+    note: "For anything you'd rather put in writing.",
+  },
+  {
+    icon: Phone,
+    label: "Phone",
+    value: SUPPORT_PHONE_DISPLAY,
+    href: SUPPORT_PHONE_TEL,
+    note: "Weekdays, 8am to 5pm.",
+  },
+];
+
+export const Contact = () => {
   return (
-    <PageShell
-      eyebrow="Contact"
-      title="Talk to us."
-      subtitle="Questions about pricing, onboarding, or moving from another system — we'll get back to you within a day."
-      showCta={false}
-    >
-      <form className="mx-auto max-w-lg space-y-3 rounded-2xl border border-line p-6 sm:p-8">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="name" className="mb-1 block text-[11px] font-medium text-muted">
-              Name
-            </label>
-            <input
-              id="name"
-              type="text"
-              required
-              placeholder="Your name"
-              className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-[13px] outline-none transition-colors placeholder:text-muted/60 focus:border-brand"
-            />
+    <main className="bg-white text-gray-950">
+      <Nav transparent={false} textColor="text-slate-900" />
+
+      <Background variant="top">
+        <section className="mx-auto max-w-4xl px-4 py-14 sm:px-6 lg:py-24">
+          {/* Header */}
+          <div className="max-w-2xl">
+            <h1 className="text-3xl font-bold font-display tracking-tight sm:text-4xl lg:text-5xl">
+              Talk to someone about your property.
+            </h1>
+
+            <p className="mt-4 max-w-xl text-sm leading-6 text-neutral-500 sm:text-base">
+              Questions about pricing, getting set up, or whether Instay Manage fits how you run
+              things? Reach us directly, whichever way is easiest for you.
+            </p>
           </div>
-          <div>
-            <label htmlFor="email" className="mb-1 block text-[11px] font-medium text-muted">
-              Email address
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              placeholder="you@property.co"
-              className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-[13px] outline-none transition-colors placeholder:text-muted/60 focus:border-brand"
-            />
+
+          {/* Contact options */}
+          <div className="mt-14 grid gap-4 sm:grid-cols-3">
+            {CONTACT_LINES.map(({ icon: Icon, label, value, href, note }) => (
+              <a
+                key={label}
+                href={href}
+                target={label === "WhatsApp" ? "_blank" : undefined}
+                rel={label === "WhatsApp" ? "noopener noreferrer" : undefined}
+                className="group flex flex-col rounded-xl border border-neutral-200 bg-white p-6 transition hover:border-neutral-400 hover:shadow-sm"
+              >
+                <span className="flex size-10 items-center justify-center rounded-lg bg-neutral-100 text-neutral-700">
+                  <Icon className="size-4.5" />
+                </span>
+                <span className="mt-4 text-xs font-medium text-neutral-400">{label}</span>
+                <span className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-neutral-950">
+                  {value}
+                  <ArrowUpRight className="size-3.5 shrink-0 text-neutral-400 transition group-hover:text-neutral-700" />
+                </span>
+                <p className="mt-2 text-xs leading-5 text-neutral-400">{note}</p>
+              </a>
+            ))}
           </div>
-        </div>
 
-        <div>
-          <label htmlFor="message" className="mb-1 block text-[11px] font-medium text-muted">
-            Message
-          </label>
-          <textarea
-            id="message"
-            required
-            rows={5}
-            placeholder="How can we help?"
-            className="w-full resize-none rounded-lg border border-line bg-paper px-3 py-2 text-[13px] outline-none transition-colors placeholder:text-muted/60 focus:border-brand"
-          />
-        </div>
+          {/* Demo callout */}
+          <div className="mt-10 rounded-xl border border-neutral-200 bg-neutral-50 px-6 py-6 sm:flex sm:items-center sm:justify-between sm:gap-6">
+            <div>
+              <h2 className="text-sm font-semibold text-neutral-900">Managing more than one property?</h2>
+              <p className="mt-2 max-w-sm text-sm leading-6 text-neutral-500">
+                We can walk you through the platform and talk through what a larger portfolio would
+                need.
+              </p>
+            </div>
 
-        <button
-          type="submit"
-          className="w-full rounded-lg bg-brand py-2.5 text-[13px] font-medium text-paper transition-transform hover:scale-[1.01]"
-        >
-          Send message
-        </button>
-      </form>
+            <a
+              href={supportWhatsappUrl("Hi Instay Manage, I'd like to book a demo.")}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-neutral-950 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-800 sm:mt-0"
+            >
+              Book a demo
+              <ArrowUpRight className="size-4" />
+            </a>
+          </div>
+        </section>
+      </Background>
 
-      <p className="mt-6 text-center text-sm text-muted">
-        Or email us directly at{" "}
-        <a href="mailto:hello@instay.app" className="font-medium text-ink underline-offset-2 hover:underline">
-          hello@instay.app
-        </a>
-      </p>
-    </PageShell>
+      <Footer />
+    </main>
   );
-}
+};
+
+export default Contact;

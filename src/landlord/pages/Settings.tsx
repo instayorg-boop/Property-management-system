@@ -1,48 +1,24 @@
-import { useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
-import { QRCodeSVG } from "qrcode.react";
-import {
-  Copy as CopyIconBase,
-  QrCode as QrIconBase,
-  Plus as PlusIconBase,
-  Check as CheckIconBase,
-  CaretRight as CaretRightIcon,
-  ArrowLeft as ArrowLeftIcon,
-  House as HouseIcon,
-  Receipt as ReceiptIcon,
-  BellRinging as BellRingingIcon,
-  LinkSimple as LinkSimpleIcon,
-  Bank as BankIcon,
-  Scales as ScalesIcon,
-  Bell as BellIcon,
-  Gift as GiftIcon,
-  UserCircle as UserCircleIcon,
-  CheckCircle as CheckCircleIcon,
-  Laptop as LaptopIcon,
-  Wallet as WalletIcon,
-  Coins as CoinsIcon,
-  type Icon as PhosphorIcon,
-} from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import LocationPicker from "../../components/LocationPicker";
+import { Camera, UserCircle, Minus, Plus, ArrowRight, Buildings, IdentificationCard, CalendarBlank, Coins, BellRinging, Lightning, ListChecks, ChatCircleText, EnvelopeSimple, PaintBrush, CreditCard, ClockCounterClockwise, Compass, UsersThree, type Icon } from "@phosphor-icons/react";
+import { useNavigate, useParams } from "react-router-dom";
+import { AnimatePresence } from "framer-motion";
 import PageHeader from "../components/PageHeader";
+import SectionLabel from "../components/SectionLabel";
 import ThemeSwitcher from "../components/ThemeSwitcher";
-import { useSettings, type NotificationPrefs, type PaymentMethod } from "../SettingsContext";
-
-function CopyIcon() {
-  return <CopyIconBase size={14} weight="duotone" />;
-}
-
-function QrIcon() {
-  return <QrIconBase size={14} weight="duotone" />;
-}
-
-function PlusIcon() {
-  return <PlusIconBase size={14} weight="bold" />;
-}
-
-function CheckIcon() {
-  return <CheckIconBase size={12} weight="bold" />;
-}
+import Button from "../components/Button";
+import Modal from "../components/Modal";
+import ChangePasswordModal from "../components/ChangePasswordModal";
+import { useToast } from "../ToastContext";
+import { useSettings, type SmsNotificationPrefs, type PaymentSmsMode } from "../SettingsContext";
+import type { LateFeeMode } from "../invoiceUtils";
+import { getPlanTier, tierFromStoredLabel } from "../../lib/plans";
+import TierBadge from "../components/TierBadge";
+import { startProductTour } from "../components/ProductTour";
+import PhoneNumberInput from "../components/PhoneNumberInput";
+import { useAccess } from "../AccessContext";
+import { useAuth } from "../AuthContext";
+import { supabase } from "../../lib/supabaseClient";
 
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -51,920 +27,1040 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? "bg-brand" : "bg-line"}`}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${checked ? "bg-brand" : "bg-line"}`}
     >
       <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full bg-paper shadow transition-transform ${
-          checked ? "translate-x-5.5" : "translate-x-0.5"
+        className={`inline-block h-5 w-5 transform rounded-full bg-paper shadow transition-transform ${
+          checked ? "translate-x-[22px]" : "translate-x-[2px]"
         }`}
       />
     </button>
   );
 }
 
-/** One horizontal label/description + control row — the space-efficient pattern, no boxed card per field. */
-function Row({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
+/** One labeled setting — a row within a bordered/divided settings panel (see SettingsPanel below),
+ * not its own isolated card. A linear list of related fields (rent due day, then grace period, then
+ * reminder lead time) reads as one connected form when separated by thin dividers inside a shared
+ * panel — the Notifications tab's grid of independent toggle cards is right for a set of unrelated
+ * on/off switches, but would fragment a sequential settings form into disconnected boxes instead. */
+function Row({ label, desc, stack = false, children }: { label: string; desc?: string; stack?: boolean; children: React.ReactNode }) {
   return (
-    <div className="py-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-3xl">
-        <div>
-          <p className="text-sm font-medium text-ink">{label}</p>
-          {desc && <p className="mt-1 max-w-sm text-xs text-muted">{desc}</p>}
-        </div>
-        <div className="flex items-center">{children}</div>
+    <div className={`py-3.5 ${stack ? "space-y-2.5" : "flex items-center justify-between gap-4"}`}>
+      <div className="min-w-0 flex-1">
+        <p className="text-[14px] font-semibold text-ink">{label}</p>
+        {desc && <p className="mt-0.5 text-xs leading-5 text-muted">{desc}</p>}
       </div>
+      <div className={stack ? "" : "flex shrink-0 items-center justify-end"}>{children}</div>
     </div>
   );
 }
 
-const fieldCls = "w-full max-w-xs rounded-lg border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-brand";
-
-const tabs = ["Property", "Billing & invoicing", "Reminders", "Payment link", "Online payments", "Statutory", "Notifications", "Subscription", "Account"] as const;
-type Tab = (typeof tabs)[number];
-
-const tabSlug: Record<Tab, string> = {
-  Property: "property",
-  "Billing & invoicing": "billing-invoicing",
-  Reminders: "reminders",
-  "Payment link": "payment-link",
-  "Online payments": "online-payments",
-  Statutory: "statutory",
-  Notifications: "notifications",
-  Subscription: "subscription",
-  Account: "account",
-};
-
-const tabIcon: Record<Tab, PhosphorIcon> = {
-  Property: HouseIcon,
-  "Billing & invoicing": ReceiptIcon,
-  Reminders: BellRingingIcon,
-  "Payment link": LinkSimpleIcon,
-  "Online payments": BankIcon,
-  Statutory: ScalesIcon,
-  Notifications: BellIcon,
-  Subscription: GiftIcon,
-  Account: UserCircleIcon,
-};
-
-function tabFromSlug(slug: string | null): Tab {
-  const match = tabs.find((t) => tabSlug[t] === slug?.toLowerCase());
-  return match ?? "Property";
+/** Groups a run of Rows into one bordered panel with a thin divider between each — the shared
+ * container that gives Row its visual separation, distinct from Notifications' independent cards. */
+function SettingsPanel({ children }: { children: React.ReactNode }) {
+  return <div className="divide-y divide-line/60">{children}</div>;
 }
 
-function slugify(name: string) {
-  return name.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+/** +/− stepper for a small day-count/timeframe value (due day, grace period, reminder lead time) —
+ * same tactile pattern as the amount stepper in LogPaymentModal/AdjustmentModal, since typing a
+ * number for "3 days" is more friction than tapping a couple of times. */
+function NumberStepper({
+  value,
+  onChange,
+  min = 0,
+  max = 999,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+}) {
+  return (
+    <div className="flex w-full items-stretch overflow-hidden rounded-lg bg-mist">
+      <button
+        type="button"
+        onClick={() => onChange(Math.max(min, value - 1))}
+        aria-label="Decrease"
+        className="flex w-12 shrink-0 items-center justify-center text-muted transition-colors hover:bg-line/40 hover:text-ink active:scale-95"
+      >
+        <Minus size={16} weight="bold" />
+      </button>
+      <div className="flex flex-1 items-center justify-center py-2.5 text-center text-base font-semibold text-ink">{value}</div>
+      <button
+        type="button"
+        onClick={() => onChange(Math.min(max, value + 1))}
+        aria-label="Increase"
+        className="flex w-12 shrink-0 items-center justify-center text-muted transition-colors hover:bg-line/40 hover:text-ink active:scale-95"
+      >
+        <Plus size={16} weight="bold" />
+      </button>
+    </div>
+  );
 }
 
-// Plain-language explanation of what each section actually contains — shown on the section list so
-// landlords don't have to open a section just to find out what's in it.
-const tabDescription: Record<Tab, string> = {
-  Property: "Your property's name and address, plus switching between properties you manage.",
-  "Billing & invoicing": "When rent is due, late-payment penalties, and generating tenant invoices.",
-  Reminders: "When tenants and their guardians get reminded about upcoming or overdue rent.",
-  "Payment link": "The link and QR code tenants use to pay their rent online.",
-  "Online payments": "Connect a bank account so rent paid online lands there automatically.",
-  Statutory: "NAPSA and minimum wage figures used to calculate payroll correctly.",
-  Notifications: "Which events send you a push notification or email.",
-  Subscription: "Your current plan, billing, and upgrade options.",
-  Account: "Your login email, password, and app appearance.",
+const fieldCls =
+  "w-full rounded-lg border-none bg-mist px-3.5 py-2.5 text-[13px] outline-none focus:ring-2 focus:ring-brand/30";
+
+// Settings is a grid of cards (one per feature) instead of tabs: each card has a title and a one-line
+// description, shows a live summary of its current value, and opens its controls in a modal.
+// Slugs from the old tab layout still resolve (SetupChecklist -> /settings/property,
+// NotificationsPanel -> /settings/notifications) so existing deep links keep working.
+type CardKey = "property" | "account" | "rent" | "latefees" | "reminders" | "autopilot" | "tasks" | "sms" | "tenantmsgs" | "appearance";
+
+const slugToCard: Record<string, CardKey> = {
+  property: "property",
+  account: "account",
+  subscription: "account",
+  rent: "rent",
+  "billing-invoicing": "rent",
+  latefees: "latefees",
+  reminders: "reminders",
+  autopilot: "autopilot",
+  tasks: "tasks",
+  sms: "sms",
+  notifications: "sms",
+  tenantmsgs: "tenantmsgs",
+  appearance: "appearance",
 };
 
-const onlinePaymentsSteps: { label: string; Icon: PhosphorIcon }[] = [
-  { label: "Set up online payments", Icon: LaptopIcon },
-  { label: "Add your bank account", Icon: WalletIcon },
-  { label: "Accept payments", Icon: CoinsIcon },
+function cardFromSlug(slug: string | undefined): CardKey | null {
+  return slug ? slugToCard[slug.toLowerCase()] ?? null : null;
+}
+
+// A link card looks identical to a modal card but navigates straight to its own page instead of
+// opening a section modal here — used for Billing and the Activity log, which already live on
+// routes of their own (moved out of the main sidebar into Settings, see Task #12/billing cleanup).
+type SettingsCard =
+  | { key: CardKey; title: string; desc: string; icon: Icon; to?: undefined; action?: undefined }
+  | { key: "billing" | "activitylog" | "team"; title: string; desc: string; icon: Icon; to: string; action?: undefined }
+  | { key: "tour"; title: string; desc: string; icon: Icon; to?: undefined; action: "tour" };
+
+const cardGroups: { label: string; cards: SettingsCard[] }[] = [
+  {
+    label: "Property & account",
+    cards: [
+      { key: "property", title: "Property profile", desc: "Your property's photo, name and address as they appear on invoices and receipts.", icon: Buildings },
+      { key: "account", title: "Account & plan", desc: "Your sign-in email, password and current subscription plan.", icon: IdentificationCard },
+      { key: "team", title: "Team", desc: "Invite managers and viewers, and control what each of them can see and do.", icon: UsersThree, to: "/settings/team" },
+    ],
+  },
+  {
+    label: "Rent & billing",
+    cards: [
+      { key: "rent", title: "Rent schedule", desc: "The day rent is due and how many grace days tenants get before it counts as overdue.", icon: CalendarBlank },
+      { key: "latefees", title: "Late fees", desc: "Whether to charge a fee on overdue rent, how it is calculated and an optional cap.", icon: Coins },
+    ],
+  },
+  {
+    label: "Reminders & tasks",
+    cards: [
+      { key: "autopilot", title: "Autopilot", desc: "Let the system chase late rent for you and only tell you when a tenant needs a personal call.", icon: Lightning },
+      { key: "reminders", title: "Tenant reminders", desc: "Pre-due text reminders, guardian escalation and who is contacted first.", icon: BellRinging },
+      { key: "tasks", title: "Needs your attention", desc: "Choose which events automatically add a task to your Needs your attention list.", icon: ListChecks },
+    ],
+  },
+  {
+    label: "Messages",
+    cards: [
+      { key: "sms", title: "SMS alerts to you", desc: "The phone that gets alerts, payment summaries and which events text you.", icon: ChatCircleText },
+      { key: "tenantmsgs", title: "Messages to tenants", desc: "Welcome text with the portal link for new tenants, and payment receipts.", icon: EnvelopeSimple },
+    ],
+  },
+  {
+    label: "Preferences",
+    cards: [
+      { key: "appearance", title: "Appearance & sign out", desc: "Light, dark or device theme, and signing out of this device.", icon: PaintBrush },
+      { key: "tour", title: "Take a tour", desc: "Replay the guided walkthrough of rent, tenants, online payments, expenses and maintenance.", icon: Compass, action: "tour" },
+    ],
+  },
+  {
+    label: "More",
+    cards: [
+      { key: "billing", title: "Billing", desc: "Your subscription invoices and payment history.", icon: CreditCard, to: "/billing" },
+      { key: "activitylog", title: "Activity log", desc: "A record of every action taken on this account, and who did it.", icon: ClockCounterClockwise, to: "/activity-log" },
+    ],
+  },
 ];
 
-const notificationRows: { key: keyof NotificationPrefs; label: string; desc: string }[] = [
-  { key: "newPayment", label: "New payment received", desc: "A tenant's rent payment is logged." },
-  { key: "newMaintenanceReport", label: "New maintenance report", desc: "A tenant or you log a new maintenance issue." },
-  { key: "upcomingPayout", label: "Upcoming payout", desc: "Your scheduled bank payout is a day away." },
-  { key: "overdueEscalated", label: "Overdue tenant escalated to guardian", desc: "A tenant crosses the escalation threshold and their guardian is contacted." },
+// SMS is a separate, opt-in channel from in-app notifications (which default on for every event
+// and aren't user-configurable) — deliberately no "instant" option
+// for payments (that's exactly the "blasting" this was built to avoid); off/hourly/daily only.
+const smsNotificationRows: { key: keyof SmsNotificationPrefs; label: string; desc: string }[] = [
+  { key: "newMaintenanceReport", label: "New maintenance report", desc: "Sent right away - these are rare enough not to need digesting." },
+  { key: "overdueEscalated", label: "Overdue tenant escalated to guardian", desc: "Sent once per billing period when a tenant crosses the escalation threshold." },
+];
+
+const paymentSmsModes: { value: PaymentSmsMode; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "hourly_digest", label: "Hourly digest" },
+  { value: "daily_digest", label: "Daily digest" },
 ];
 
 export default function Settings() {
   const navigate = useNavigate();
-  const location = useLocation();
-  // Each section is its own route (/settings/:section) — navigating between them is a real page
-  // change, not a shared-component tab flip, so there's no flash of intermediate sections.
+  // /settings/:section still deep-links straight into a card's modal (other pages navigate here,
+  // e.g. AutopilotBadge, NotificationsPanel, SetupChecklist) — read once on mount as the initial
+  // state below. Switching cards from here on is local state, not a route change: this is all one
+  // page, and routing between cards was making DashboardLayout's page-transition fade (keyed on
+  // location.pathname) replay on every open/close, which read as the whole page glitching.
   const { section } = useParams<{ section?: string }>();
-  const tab = tabFromSlug(section ?? null);
-  const sectionOpen = !!section;
-
-  const openTab = (t: Tab) => navigate(`/settings/${tabSlug[t]}`);
-  const goToList = () => navigate("/settings");
-
-  useEffect(() => {
-    if (tab !== "Online payments" || !location.hash) return;
-    const target = document.getElementById(location.hash.slice(1));
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [tab, location.hash]);
+  const [openKey, setOpenKey] = useState<CardKey | null>(() => cardFromSlug(section));
+  const openCard = (k: CardKey) => setOpenKey(k);
+  const closeCard = () => setOpenKey(null);
+  const [changingPassword, setChangingPassword] = useState(section === "password");
 
   const {
-    invoicesOn, setInvoicesOn,
-    collectionTargetPct, setCollectionTargetPct,
-    propertyName, setPropertyName,
-    propertyAddress, setPropertyAddress,
-    propertyType, setPropertyType,
-    landlordName, setLandlordName,
-    landlordPhone, setLandlordPhone,
-    paymentMethods, setPaymentMethods,
-    properties, addProperty,
-    managementFeeRate, setManagementFeeRate,
-    billingPeriod, setBillingPeriod,
-    dueDay, setDueDay,
-    gracePeriodDays, setGracePeriodDays,
-    dailyPenaltyRate, setDailyPenaltyRate,
-    reminderLeadDays, setReminderLeadDays,
-    escalationDays, setEscalationDays,
-    contactOrder, setContactOrder,
-    notificationPrefs, setNotificationPref,
-    lencoConnected, setLencoConnected,
-    bankName, setBankName,
-    accountNumber, setAccountNumber,
-    accountHolderName, setAccountHolderName,
-    payoutDay,
+    propertyId,
+    // invoicesOn, setInvoicesOn, // MVP: invoicing toggle is commented out — see the note above.
+    propertyName, setPropertyName, propertyNameChangesRemaining,
+    propertyAddress: livePropertyAddress, setPropertyAddress: commitPropertyAddress,
+    propertyCoords: livePropertyCoords, setPropertyCoords: commitPropertyCoords,
+    propertyLogoUrl, uploadPropertyLogo,
+    billingPeriod,
+    dueDay: liveDueDay, setDueDay: commitDueDay,
+    gracePeriodDays: liveGracePeriodDays, setGracePeriodDays: commitGracePeriodDays,
+    dailyPenaltyRate: liveDailyPenaltyRate, setDailyPenaltyRate: commitDailyPenaltyRate,
+    lateFeeEnabled: liveLateFeeEnabled, setLateFeeEnabled: commitLateFeeEnabled,
+    lateFeeMode: liveLateFeeMode, setLateFeeMode: commitLateFeeMode,
+    lateFeePercent: liveLateFeePercent, setLateFeePercent: commitLateFeePercent,
+    lateFeeCapEnabled: liveLateFeeCapEnabled, setLateFeeCapEnabled: commitLateFeeCapEnabled,
+    lateFeeCapAmount: liveLateFeeCapAmount, setLateFeeCapAmount: commitLateFeeCapAmount,
+    reminderLeadDays: liveReminderLeadDays, setReminderLeadDays: commitReminderLeadDays,
+    escalationDays: liveEscalationDays, setEscalationDays: commitEscalationDays,
+    contactOrder: liveContactOrder, setContactOrder: commitContactOrder,
+    preDueRemindersEnabled: livePreDueRemindersEnabled, setPreDueRemindersEnabled: commitPreDueRemindersEnabled,
+    escalationEnabled: liveEscalationEnabled, setEscalationEnabled: commitEscalationEnabled,
+    autopilotEnabled: liveAutopilotEnabled, setAutopilotEnabled: commitAutopilotEnabled,
+    autopilotConfig: liveAutopilotConfig, setAutopilotConfig: commitAutopilotConfig,
+    taskOverdueRentEnabled: liveTaskOverdueRentEnabled, setTaskOverdueRentEnabled: commitTaskOverdueRentEnabled,
+    taskStaleMaintenanceEnabled: liveTaskStaleMaintenanceEnabled, setTaskStaleMaintenanceEnabled: commitTaskStaleMaintenanceEnabled,
+    taskCollectionsTargetEnabled: liveTaskCollectionsTargetEnabled, setTaskCollectionsTargetEnabled: commitTaskCollectionsTargetEnabled,
+    notificationPhone: liveNotificationPhone, setNotificationPhone: commitNotificationPhone,
+    paymentSmsMode: livePaymentSmsMode, setPaymentSmsMode: commitPaymentSmsMode,
+    smsNotificationPrefs: liveSmsPrefs, setSmsNotificationPref: commitSmsPref,
+    sendOnboardingSms: liveSendOnboardingSms, setSendOnboardingSms: commitSendOnboardingSms,
+    sendPaymentReceiptSms: liveSendPaymentReceiptSms, setSendPaymentReceiptSms: commitSendPaymentReceiptSms,
+    reportWeeklyEnabled: liveReportWeeklyEnabled, setReportWeeklyEnabled: commitReportWeeklyEnabled,
+    reportMonthlyEnabled: liveReportMonthlyEnabled, setReportMonthlyEnabled: commitReportMonthlyEnabled,
+    opsSmsOwnerCopy: liveOpsSmsOwnerCopy, setOpsSmsOwnerCopy: commitOpsSmsOwnerCopy,
+    payoutSmsEnabled: livePayoutSmsEnabled, setPayoutSmsEnabled: commitPayoutSmsEnabled,
     accountEmail, setAccountEmail,
     subscriptionPlan, subscriptionRenewsAt,
-    napsaInsurableEarningsCeiling, setNapsaInsurableEarningsCeiling,
-    minimumWageReference, setMinimumWageReference,
+    // napsaInsurableEarningsCeiling, setNapsaInsurableEarningsCeiling, // MVP: Statutory tab is commented out.
+    // minimumWageReference, setMinimumWageReference,
   } = useSettings();
 
-  const [linkCopied, setLinkCopied] = useState(false);
-  const [showQr, setShowQr] = useState(false);
-  const [newPropertyName, setNewPropertyName] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
+  const { showToast } = useToast();
+  const { user } = useAuth();
+  const { can, isOwner: isPropertyOwner } = useAccess();
+  const canSeeTeam = isPropertyOwner || can("team.invite");
+  const visibleCardGroups = cardGroups
+    .map((g) => ({ ...g, cards: g.cards.filter((c) => c.key !== "team" || canSeeTeam) }))
+    .filter((g) => g.cards.length > 0);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
-  // Online payments setup — a 3-step wizard (0 = not started) that runs whether this is the
-  // first connection or an edit to an already-connected account.
-  const [payoutStep, setPayoutStep] = useState(0);
-  const [editingBank, setEditingBank] = useState(false);
-  const [formBankName, setFormBankName] = useState("");
-  const [formAccountNumber, setFormAccountNumber] = useState("");
-  const [formAccountHolderName, setFormAccountHolderName] = useState("");
-
+  // `settings.notification_phone` / `payment_sms_mode` / `sms_notification_prefs` (the "SMS alerts
+  // to you" card) are owner-only — RLS only grants the property owner read/write on `settings`. A
+  // team member opening this same card isn't editing the owner's shared config at all: they're
+  // setting their OWN texting number, payment-digest cadence and per-event prefs, which live on
+  // their own team_members row (seeded from the owner's values at invite time, then independently
+  // editable) and are only reachable through the set-notification-phone edge function — not a
+  // normal RLS-gated table write, which is why this works for a member in the first place.
+  const [myNotificationPhone, setMyNotificationPhoneState] = useState<string | null>(null);
+  const [myPaymentSmsMode, setMyPaymentSmsModeState] = useState<PaymentSmsMode | null>(null);
+  const [mySmsPrefs, setMySmsPrefsState] = useState<SmsNotificationPrefs | null>(null);
   useEffect(() => {
-    setPayoutStep(0);
-    setEditingBank(false);
-  }, [tab]);
+    if (isPropertyOwner || !propertyId || !user) return;
+    let cancelled = false;
+    supabase
+      .from("team_members")
+      .select("notification_phone, payment_sms_mode, sms_notification_prefs")
+      .eq("property_id", propertyId)
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error("Failed to load your notification settings", error);
+          return;
+        }
+        setMyNotificationPhoneState(data?.notification_phone ?? "");
+        setMyPaymentSmsModeState((data?.payment_sms_mode as PaymentSmsMode | null) ?? "daily_digest");
+        setMySmsPrefsState((data?.sms_notification_prefs as SmsNotificationPrefs | null) ?? ({} as SmsNotificationPrefs));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPropertyOwner, propertyId, user]);
 
-  // The setup flow (intro + wizard) is a centered, full-width screen, not a left-aligned settings
-  // form — it needs the full content width to actually center in, not just within the narrow column.
-  const onlinePaymentsWizard = tab === "Online payments" && (!lencoConnected || editingBank);
+  // Nothing here is written until the modal's Save button is pressed: edits are staged in `draft`
+  // (and the two text drafts below) and discarded if the modal is closed any other way. The names
+  // below shadow the live values from useSettings, so the form JSX reads and writes the draft.
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const stage = (k: string, v: unknown) => setDraft((p) => ({ ...p, [k]: v }));
+  const pick = <T,>(k: string, live: T): T => (k in draft ? (draft[k] as T) : live);
+  const dueDay = pick("dueDay", liveDueDay);
+  const setDueDay = (v: typeof liveDueDay) => stage("dueDay", v);
+  const gracePeriodDays = pick("gracePeriodDays", liveGracePeriodDays);
+  const setGracePeriodDays = (v: typeof liveGracePeriodDays) => stage("gracePeriodDays", v);
+  const dailyPenaltyRate = pick("dailyPenaltyRate", liveDailyPenaltyRate);
+  const setDailyPenaltyRate = (v: typeof liveDailyPenaltyRate) => stage("dailyPenaltyRate", v);
+  const lateFeeEnabled = pick("lateFeeEnabled", liveLateFeeEnabled);
+  const setLateFeeEnabled = (v: typeof liveLateFeeEnabled) => stage("lateFeeEnabled", v);
+  const lateFeeMode = pick("lateFeeMode", liveLateFeeMode);
+  const setLateFeeMode = (v: typeof liveLateFeeMode) => stage("lateFeeMode", v);
+  const lateFeePercent = pick("lateFeePercent", liveLateFeePercent);
+  const setLateFeePercent = (v: typeof liveLateFeePercent) => stage("lateFeePercent", v);
+  const lateFeeCapEnabled = pick("lateFeeCapEnabled", liveLateFeeCapEnabled);
+  const setLateFeeCapEnabled = (v: typeof liveLateFeeCapEnabled) => stage("lateFeeCapEnabled", v);
+  const lateFeeCapAmount = pick("lateFeeCapAmount", liveLateFeeCapAmount);
+  const setLateFeeCapAmount = (v: typeof liveLateFeeCapAmount) => stage("lateFeeCapAmount", v);
+  const reminderLeadDays = pick("reminderLeadDays", liveReminderLeadDays);
+  const setReminderLeadDays = (v: typeof liveReminderLeadDays) => stage("reminderLeadDays", v);
+  const escalationDays = pick("escalationDays", liveEscalationDays);
+  const setEscalationDays = (v: typeof liveEscalationDays) => stage("escalationDays", v);
+  const contactOrder = pick("contactOrder", liveContactOrder);
+  const setContactOrder = (v: typeof liveContactOrder) => stage("contactOrder", v);
+  const preDueRemindersEnabled = pick("preDueRemindersEnabled", livePreDueRemindersEnabled);
+  const setPreDueRemindersEnabled = (v: typeof livePreDueRemindersEnabled) => stage("preDueRemindersEnabled", v);
+  const escalationEnabled = pick("escalationEnabled", liveEscalationEnabled);
+  const setEscalationEnabled = (v: typeof liveEscalationEnabled) => stage("escalationEnabled", v);
+  const autopilotEnabled = pick("autopilotEnabled", liveAutopilotEnabled);
+  const setAutopilotEnabled = (v: typeof liveAutopilotEnabled) => stage("autopilotEnabled", v);
+  const autopilotConfig = pick("autopilotConfig", liveAutopilotConfig);
+  const setAutopilotConfig = (v: typeof liveAutopilotConfig) => stage("autopilotConfig", v);
+  const taskOverdueRentEnabled = pick("taskOverdueRentEnabled", liveTaskOverdueRentEnabled);
+  const setTaskOverdueRentEnabled = (v: typeof liveTaskOverdueRentEnabled) => stage("taskOverdueRentEnabled", v);
+  const taskStaleMaintenanceEnabled = pick("taskStaleMaintenanceEnabled", liveTaskStaleMaintenanceEnabled);
+  const setTaskStaleMaintenanceEnabled = (v: typeof liveTaskStaleMaintenanceEnabled) => stage("taskStaleMaintenanceEnabled", v);
+  const taskCollectionsTargetEnabled = pick("taskCollectionsTargetEnabled", liveTaskCollectionsTargetEnabled);
+  const setTaskCollectionsTargetEnabled = (v: typeof liveTaskCollectionsTargetEnabled) => stage("taskCollectionsTargetEnabled", v);
+  const notificationPhone = pick("notificationPhone", liveNotificationPhone);
+  const setNotificationPhone = (v: typeof liveNotificationPhone) => stage("notificationPhone", v);
+  const myNotificationPhoneDraft = pick("myNotificationPhone", myNotificationPhone ?? "");
+  const setMyNotificationPhone = (v: string) => stage("myNotificationPhone", v);
+  const myPaymentSmsModeDraft = pick("myPaymentSmsMode", myPaymentSmsMode ?? "daily_digest");
+  const setMyPaymentSmsMode = (v: PaymentSmsMode) => stage("myPaymentSmsMode", v);
+  const mySmsPrefsDraft: SmsNotificationPrefs = { ...(mySmsPrefs ?? {}) } as SmsNotificationPrefs;
+  for (const k of Object.keys(mySmsPrefs ?? {}) as (keyof SmsNotificationPrefs)[]) {
+    if (`mySms:${k}` in draft) mySmsPrefsDraft[k] = draft[`mySms:${k}`] as boolean;
+  }
+  // A key the member never had an opinion on yet (not present in their copied-at-invite prefs)
+  // still needs to be stageable from a toggle click, so fall through to the draft directly too.
+  for (const k of smsNotificationRows.map((r) => r.key)) {
+    if (`mySms:${k}` in draft) mySmsPrefsDraft[k] = draft[`mySms:${k}`] as boolean;
+  }
+  const setMySmsPref = (k: keyof SmsNotificationPrefs, v: boolean) => stage(`mySms:${k}`, v);
+  const paymentSmsMode = pick("paymentSmsMode", livePaymentSmsMode);
+  const setPaymentSmsMode = (v: typeof livePaymentSmsMode) => stage("paymentSmsMode", v);
+  const sendOnboardingSms = pick("sendOnboardingSms", liveSendOnboardingSms);
+  const setSendOnboardingSms = (v: typeof liveSendOnboardingSms) => stage("sendOnboardingSms", v);
+  const sendPaymentReceiptSms = pick("sendPaymentReceiptSms", liveSendPaymentReceiptSms);
+  const setSendPaymentReceiptSms = (v: typeof liveSendPaymentReceiptSms) => stage("sendPaymentReceiptSms", v);
+  const reportWeeklyEnabled = pick("reportWeeklyEnabled", liveReportWeeklyEnabled);
+  const setReportWeeklyEnabled = (v: typeof liveReportWeeklyEnabled) => stage("reportWeeklyEnabled", v);
+  const reportMonthlyEnabled = pick("reportMonthlyEnabled", liveReportMonthlyEnabled);
+  const setReportMonthlyEnabled = (v: typeof liveReportMonthlyEnabled) => stage("reportMonthlyEnabled", v);
+  const opsSmsOwnerCopy = pick("opsSmsOwnerCopy", liveOpsSmsOwnerCopy);
+  const setOpsSmsOwnerCopy = (v: typeof liveOpsSmsOwnerCopy) => stage("opsSmsOwnerCopy", v);
+  const payoutSmsEnabled = pick("payoutSmsEnabled", livePayoutSmsEnabled);
+  const setPayoutSmsEnabled = (v: typeof livePayoutSmsEnabled) => stage("payoutSmsEnabled", v);
+  const propertyAddress = pick("propertyAddress", livePropertyAddress);
+  const setPropertyAddress = (v: typeof livePropertyAddress) => stage("propertyAddress", v);
+  const propertyCoords = pick("propertyCoords", livePropertyCoords);
+  const setPropertyCoords = (v: typeof livePropertyCoords) => stage("propertyCoords", v);
+  const smsNotificationPrefs: SmsNotificationPrefs = { ...liveSmsPrefs };
+  for (const k of Object.keys(liveSmsPrefs) as (keyof SmsNotificationPrefs)[]) {
+    if (`sms:${k}` in draft) smsNotificationPrefs[k] = draft[`sms:${k}`] as boolean;
+  }
+  const setSmsNotificationPref = (k: keyof SmsNotificationPrefs, v: boolean) => stage(`sms:${k}`, v);
 
-  const startEditingBank = () => {
-    setFormBankName(bankName);
-    setFormAccountNumber(accountNumber);
-    setFormAccountHolderName(accountHolderName);
-    setEditingBank(true);
-    setPayoutStep(1);
-  };
+  // The property name is capped at 3 changes total (a DB trigger counts each write), and the email is
+  // locked once set, so both stay as local text drafts and are only written on Save.
+  const [propertyNameDraft, setPropertyNameDraft] = useState(propertyName);
+  const [emailDraft, setEmailDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setPropertyNameDraft(propertyName);
+  }, [propertyName]);
+  useEffect(() => {
+    // A different card (or none) is open: throw away anything that was not saved.
+    setDraft({});
+    setPropertyNameDraft(propertyName);
+    setEmailDraft("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey]);
 
-  const flash = (msg = "Saved") => {
-    setToast(msg);
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 1200);
-  };
+  const dirty = Object.keys(draft).length > 0 || propertyNameDraft !== propertyName || (!accountEmail && emailDraft.trim() !== "");
 
-  const togglePaymentMethod = (type: PaymentMethod["type"], enabled: boolean) => {
-    if (enabled) {
-      if (paymentMethods.some((m) => m.type === type)) return;
-      setPaymentMethods([...paymentMethods, { type }]);
-    } else {
-      setPaymentMethods(paymentMethods.filter((m) => m.type !== type));
+  // Omitting memberId means "myself" to the edge function — for a non-owner caller that's their
+  // own team_members row, never settings.* (only the owner can reach that). Phone, payment-digest
+  // mode and per-event prefs are sent together in one call: the prefs field replaces the whole
+  // object server-side, so it always carries the full merged draft, not just whichever single
+  // toggle happened to change.
+  const commitMyNotificationSettings = async (changes: {
+    phone?: string;
+    paymentSmsMode?: PaymentSmsMode;
+    smsNotificationPrefs?: SmsNotificationPrefs;
+  }) => {
+    if (!propertyId) return;
+    const body: Record<string, unknown> = { propertyId };
+    if (changes.phone !== undefined) body.phone = changes.phone.trim();
+    if (changes.paymentSmsMode !== undefined) body.paymentSmsMode = changes.paymentSmsMode;
+    if (changes.smsNotificationPrefs !== undefined) body.smsNotificationPrefs = changes.smsNotificationPrefs;
+    const { data, error } = await supabase.functions.invoke("set-notification-phone", { body });
+    if (error) throw error;
+    const resp = data as { ok?: boolean; testSent?: boolean; error?: string; phone?: string | null; paymentSmsMode?: string | null; smsNotificationPrefs?: SmsNotificationPrefs | null };
+    if (resp?.error) throw new Error(resp.error);
+    if (changes.phone !== undefined) {
+      setMyNotificationPhoneState(resp.phone ?? "");
+      if (changes.phone.trim() && resp?.testSent === false) {
+        showToast("Saved, but the test text did not send. Check the number.", "error");
+      }
     }
-    flash();
+    if (changes.paymentSmsMode !== undefined) setMyPaymentSmsModeState((resp.paymentSmsMode as PaymentSmsMode | null) ?? changes.paymentSmsMode);
+    if (changes.smsNotificationPrefs !== undefined) setMySmsPrefsState(resp.smsNotificationPrefs ?? changes.smsNotificationPrefs);
   };
 
-  const updatePaymentMethod = (type: PaymentMethod["type"], patch: Partial<PaymentMethod>) => {
-    setPaymentMethods(paymentMethods.map((m) => (m.type === type ? { ...m, ...patch } : m)));
-    flash();
-  };
-
-  const propertySlug = slugify(propertyName) || "property";
-  const paymentLink = `pay.instay.co/${propertySlug}`;
-  /** The real in-app route tenants land on — used for the QR code and the "Open" preview link. */
-  const paymentPath = `/pay/${propertySlug}`;
-
-  const copyLink = async () => {
+  const saveCard = async () => {
+    setSaving(true);
     try {
-      await navigator.clipboard.writeText(`https://${paymentLink}`);
-    } catch {
-      // clipboard API unavailable — UI still confirms so the user can copy manually if needed
+      if (propertyNameDraft !== propertyName) await setPropertyName(propertyNameDraft);
+      if (!accountEmail && emailDraft.trim()) setAccountEmail(emailDraft.trim());
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const commit: Record<string, (v: any) => void> = {
+        dueDay: commitDueDay,
+        gracePeriodDays: commitGracePeriodDays,
+        dailyPenaltyRate: commitDailyPenaltyRate,
+        lateFeeEnabled: commitLateFeeEnabled,
+        lateFeeMode: commitLateFeeMode,
+        lateFeePercent: commitLateFeePercent,
+        lateFeeCapEnabled: commitLateFeeCapEnabled,
+        lateFeeCapAmount: commitLateFeeCapAmount,
+        reminderLeadDays: commitReminderLeadDays,
+        escalationDays: commitEscalationDays,
+        contactOrder: commitContactOrder,
+        preDueRemindersEnabled: commitPreDueRemindersEnabled,
+        escalationEnabled: commitEscalationEnabled,
+        autopilotEnabled: commitAutopilotEnabled,
+        autopilotConfig: commitAutopilotConfig,
+        taskOverdueRentEnabled: commitTaskOverdueRentEnabled,
+        taskStaleMaintenanceEnabled: commitTaskStaleMaintenanceEnabled,
+        taskCollectionsTargetEnabled: commitTaskCollectionsTargetEnabled,
+        notificationPhone: commitNotificationPhone,
+        paymentSmsMode: commitPaymentSmsMode,
+        sendOnboardingSms: commitSendOnboardingSms,
+        sendPaymentReceiptSms: commitSendPaymentReceiptSms,
+        reportWeeklyEnabled: commitReportWeeklyEnabled,
+        reportMonthlyEnabled: commitReportMonthlyEnabled,
+        opsSmsOwnerCopy: commitOpsSmsOwnerCopy,
+        payoutSmsEnabled: commitPayoutSmsEnabled,
+        propertyAddress: commitPropertyAddress,
+        propertyCoords: commitPropertyCoords,
+      };
+      const myChanges: { phone?: string; paymentSmsMode?: PaymentSmsMode; smsNotificationPrefs?: SmsNotificationPrefs } = {};
+      if ("myNotificationPhone" in draft) myChanges.phone = draft.myNotificationPhone as string;
+      if ("myPaymentSmsMode" in draft) myChanges.paymentSmsMode = draft.myPaymentSmsMode as PaymentSmsMode;
+      if (Object.keys(draft).some((k) => k.startsWith("mySms:"))) myChanges.smsNotificationPrefs = mySmsPrefsDraft;
+      if (Object.keys(myChanges).length > 0) await commitMyNotificationSettings(myChanges);
+
+      for (const [k, v] of Object.entries(draft)) {
+        if (k.startsWith("sms:")) commitSmsPref(k.slice(4) as keyof SmsNotificationPrefs, v as boolean);
+        else if (k === "myNotificationPhone" || k === "myPaymentSmsMode" || k.startsWith("mySms:")) continue;
+        else commit[k]?.(v);
+      }
+      showToast("Settings saved", "success");
+      closeCard();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Couldn't save your settings, please try again.", "error");
+    } finally {
+      setSaving(false);
     }
-    setLinkCopied(true);
-    window.setTimeout(() => setLinkCopied(false), 1500);
   };
 
-  // The settings for whichever section is selected — shared between the mobile push-navigation
-  // view and the desktop list-plus-detail layout so it's only written once.
-  const detail = (
-    <>
-      {tab === "Property" && (
-            <>
-              <Row label="Property name" desc="Used across the dashboard — tenants added on the Tenants page are assigned to this property automatically.">
-                <input
-                  value={propertyName}
-                  onChange={(e) => {
-                    setPropertyName(e.target.value);
-                    flash();
-                  }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Address" desc="Shown on invoices, in the From section.">
-                <input
-                  value={propertyAddress}
-                  onChange={(e) => {
-                    setPropertyAddress(e.target.value);
-                    flash();
-                  }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Property type">
-                <input
-                  value={propertyType}
-                  onChange={(e) => {
-                    setPropertyType(e.target.value);
-                    flash();
-                  }}
-                  placeholder="e.g. Student accommodation"
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Landlord name" desc="Shown on invoices, in the From section.">
-                <input
-                  value={landlordName}
-                  onChange={(e) => {
-                    setLandlordName(e.target.value);
-                    flash();
-                  }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Landlord phone" desc="Shown on invoices as the mobile money payment number.">
-                <input
-                  value={landlordPhone}
-                  onChange={(e) => {
-                    setLandlordPhone(e.target.value);
-                    flash();
-                  }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Your properties" desc="Switch which property the dashboard is scoped to, or add another one you manage.">
-                <div className="w-full max-w-xs space-y-2">
-                  {properties.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => {
-                        setPropertyName(p);
-                        flash();
-                      }}
-                      className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-sm transition-colors ${
-                        p === propertyName ? "border-brand bg-brand-soft text-brand" : "border-line text-ink hover:bg-mist"
-                      }`}
-                    >
-                      {p}
-                      {p === propertyName && <CheckIcon />}
-                    </button>
-                  ))}
-                  <div className="flex gap-2">
-                    <input
-                      value={newPropertyName}
-                      onChange={(e) => setNewPropertyName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && newPropertyName.trim()) {
-                          addProperty(newPropertyName.trim());
-                          setNewPropertyName("");
-                          flash("Property added");
-                        }
-                      }}
-                      placeholder="New property name"
-                      className="flex-1 rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!newPropertyName.trim()) return;
-                        addProperty(newPropertyName.trim());
-                        setNewPropertyName("");
-                        flash("Property added");
-                      }}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-mist"
-                    >
-                      <PlusIcon />
-                    </button>
-                  </div>
-                </div>
-              </Row>
-            </>
-          )}
+  // Tier is assigned by IPM directly against the property in the backend, not picked here — this
+  // just resolves the stored label back to its price for display. Falls back to showing the raw
+  // stored string if it doesn't match a known tier label (e.g. legacy free-text values).
+  const currentTier = getPlanTier(tierFromStoredLabel(subscriptionPlan));
 
-          {tab === "Billing & invoicing" && (
-            <>
-              <Row label="Billing period">
-                <input value={billingPeriod} onChange={(e) => { setBillingPeriod(e.target.value); flash(); }} className={fieldCls} />
-              </Row>
-              <Row label="Due date" desc="Day of the month rent is due.">
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={dueDay}
-                  onChange={(e) => { setDueDay(Math.min(31, Math.max(1, Number(e.target.value) || 1))); flash(); }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Grace period" desc="Days after the due date before rent is marked overdue.">
-                <input
-                  type="number"
-                  min={0}
-                  value={gracePeriodDays}
-                  onChange={(e) => { setGracePeriodDays(Math.max(0, Number(e.target.value) || 0)); flash(); }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Daily penalty rate (K)" desc="Charged per day once the grace period ends.">
-                <input
-                  type="number"
-                  min={0}
-                  value={dailyPenaltyRate}
-                  onChange={(e) => { setDailyPenaltyRate(Math.max(0, Number(e.target.value) || 0)); flash(); }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row
-                label="Generate invoices"
-                desc="Lets you pre-fill and send invoices for every tenant from the Rent page, including carried-over balances."
-              >
-                <Toggle checked={invoicesOn} onChange={(v) => { setInvoicesOn(v); flash(); }} />
-              </Row>
-              <Row
-                label="Collection rate target (%)"
-                desc="The goal shown against your monthly collection rate on the Rent page. Lower this during slow seasons so the trend isn't always red."
-              >
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={collectionTargetPct}
-                  onChange={(e) => { setCollectionTargetPct(Math.min(100, Math.max(0, Number(e.target.value) || 0))); flash(); }}
-                  className={fieldCls}
-                />
-              </Row>
-            </>
-          )}
+  const lateFeeLabel = { prorated_rent: "Rent ÷ days/month", fixed: "Fixed per day", percent_of_rent: "% of rent per day" }[lateFeeMode];
+  const tasksOn = [taskOverdueRentEnabled, taskStaleMaintenanceEnabled, taskCollectionsTargetEnabled].filter(Boolean).length;
+  const tenantMsgsOn = [sendOnboardingSms, sendPaymentReceiptSms].filter(Boolean).length;
 
-          {tab === "Reminders" && (
-            <>
-              <Row label="Days before rent is due" desc="How many days ahead of the due date the first reminder is sent.">
-                <input
-                  type="number"
-                  min={0}
-                  value={reminderLeadDays}
-                  onChange={(e) => { setReminderLeadDays(Math.max(0, Number(e.target.value) || 0)); flash(); }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Days overdue before guardian is contacted" desc="The parent/guardian is contacted automatically after rent is this many days late.">
-                <input
-                  type="number"
-                  min={0}
-                  value={escalationDays}
-                  onChange={(e) => { setEscalationDays(Math.max(0, Number(e.target.value) || 0)); flash(); }}
-                  className={fieldCls}
-                />
-              </Row>
-              <Row label="Contact order" desc="Who gets reminded first when rent is due.">
-                <div className="flex gap-2">
-                  {(["student", "guardian"] as const).map((o) => (
-                    <button
-                      key={o}
-                      type="button"
-                      onClick={() => { setContactOrder(o); flash(); }}
-                      className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
-                        contactOrder === o ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:bg-mist"
-                      }`}
-                    >
-                      {o === "student" ? "Student first" : "Parent/guardian first"}
-                    </button>
-                  ))}
-                </div>
-              </Row>
-              <p className="pb-5 text-xs text-muted">These values are ready for the reminder automation to read once it's built — nothing sends yet.</p>
-            </>
-          )}
+  const summaries: Record<CardKey, string> = {
+    property: propertyName || "Not set",
+    account: subscriptionPlan || "Plan not set",
+    rent: `Due on day ${dueDay}, ${gracePeriodDays} grace day${gracePeriodDays === 1 ? "" : "s"}`,
+    latefees: lateFeeEnabled ? `On, ${lateFeeLabel}` : "Off",
+    autopilot: autopilotEnabled ? `On, hand over after ${autopilotConfig.handover_day} days` : "Off",
+    reminders: preDueRemindersEnabled ? `On, ${reminderLeadDays} day${reminderLeadDays === 1 ? "" : "s"} before due` : "Pre-due reminders off",
+    tasks: `${tasksOn} of 3 on`,
+    sms: paymentSmsModes.find((m) => m.value === paymentSmsMode)?.label
+      ? `Payment summaries: ${paymentSmsModes.find((m) => m.value === paymentSmsMode)!.label}`
+      : "Not set",
+    tenantmsgs: `${tenantMsgsOn} of 2 on`,
+    appearance: "Theme and sign out",
+  };
 
-          {tab === "Payment link" && (
-            <Row label="Your payment link" desc="Share this with tenants directly, or display the QR code at the property office.">
-              <div className="w-full max-w-md space-y-3">
-                <div className="flex items-center gap-2 rounded-lg border border-line bg-mist px-3 py-2">
-                  <span className="flex-1 truncate text-sm text-muted">{paymentLink}</span>
-                  <button
+  const cardContent: Record<CardKey, React.ReactNode> = {
+    property: <SettingsPanel>
+<Row label="Property photo" desc="Shown in the sidebar and on invoices/receipts.">
+                <div className="flex items-center gap-3">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setUploadingLogo(true);
+                      uploadPropertyLogo(file)
+                        .then(() => showToast("Photo updated", "success"))
+                        .catch((err) => {
+                          console.error("Failed to upload property logo", err);
+                          showToast("Couldn't upload that photo, please try again.", "error");
+                        })
+                        .finally(() => setUploadingLogo(false));
+                    }}
+                  />
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-mist">
+                    {propertyLogoUrl ? (
+                      <img src={propertyLogoUrl} alt="" className="h-12 w-12 rounded-full object-cover" />
+                    ) : (
+                      <UserCircle size={30} weight="fill" className="text-muted" />
+                    )}
+                  </span>
+                  <Button
                     type="button"
-                    onClick={copyLink}
-                    className="flex items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-mist"
+                    variant="outline"
+                    size="sm"
+                    disabled={uploadingLogo}
+                    onClick={() => logoInputRef.current?.click()}
                   >
-                    <CopyIcon />
-                    {linkCopied ? "Copied" : "Copy"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowQr((v) => !v)}
-                    className="flex items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-mist"
-                  >
-                    <QrIcon />
-                    QR code
-                  </button>
+                    <Camera size={14} weight="bold" />
+                    {uploadingLogo ? "Uploading…" : propertyLogoUrl ? "Change photo" : "Upload photo"}
+                  </Button>
                 </div>
-                {showQr && (
-                  <div className="flex flex-col items-center gap-2 rounded-lg border border-line bg-paper p-5">
-                    <QRCodeSVG value={`${window.location.origin}${paymentPath}`} size={160} />
-                    <p className="text-xs text-muted">Print or screenshot this for the property office.</p>
-                  </div>
-                )}
-                <a href={paymentPath} target="_blank" rel="noreferrer" className="inline-block text-xs font-medium text-brand hover:underline">
-                  Open the tenant-facing page →
-                </a>
-              </div>
-            </Row>
-          )}
-
-          {tab === "Online payments" && (
-            <>
-              {lencoConnected && !editingBank ? (
-                <>
-                  <div className="border-b border-line py-5">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-3xl">
-                      <div>
-                        <p className="text-sm font-medium text-ink">Lenco</p>
-                        <p className="mt-1 max-w-sm text-xs text-muted">
-                          Payouts are sent to your bank account automatically on your scheduled day.
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-600">Connected</span>
-                        <button
-                          type="button"
-                          className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist"
-                        >
-                          Manage in Lenco
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  <Row label="Bank account">
-                    <span className="text-sm font-medium text-ink">
-                      {bankName} · •••• {accountNumber.slice(-4)}
-                    </span>
-                  </Row>
-                  <Row label="Account holder">
-                    <span className="text-sm font-medium text-ink">{accountHolderName}</span>
-                  </Row>
-                  <Row label="Scheduled payout day">
-                    <span className="text-sm font-medium text-ink">Every {payoutDay}</span>
-                  </Row>
-                  <Row label="Payout details">
-                    <button
-                      type="button"
-                      onClick={startEditingBank}
-                      className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist"
-                    >
-                      Edit payout details
-                    </button>
-                  </Row>
-                  <Row
-                    label="Management fee (%)"
-                    desc="Taken off gross rent before the owner payout statement calculates net to owner."
-                  >
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={Math.round(managementFeeRate * 100)}
-                      onChange={(e) => { setManagementFeeRate(Math.min(100, Math.max(0, Number(e.target.value) || 0)) / 100); flash(); }}
-                      className={fieldCls}
-                    />
-                  </Row>
-
-                  <div className="py-5">
-                    <p className="text-sm font-medium text-ink">Payment methods</p>
-                    <p className="mt-1 max-w-sm text-xs text-muted">Shown to tenants on invoices, in the "How to pay" section.</p>
-
-                    <div className="mt-3 max-w-md space-y-3">
-                      {(
-                        [
-                          { type: "mtn", checkboxLabel: "MTN MoMo" },
-                          { type: "airtel", checkboxLabel: "Airtel Money" },
-                          { type: "cash", checkboxLabel: "Cash" },
-                          { type: "bank", checkboxLabel: "Bank transfer" },
-                          { type: "other", checkboxLabel: "Other (Mukuru, Zamtel Kwacha, etc.)" },
-                        ] as const
-                      ).map(({ type, checkboxLabel }) => {
-                        const method = paymentMethods.find((m) => m.type === type);
-                        const enabled = !!method;
-                        return (
-                          <div key={type} className="rounded-lg border border-line p-3">
-                            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
-                              <input
-                                type="checkbox"
-                                checked={enabled}
-                                onChange={(e) => togglePaymentMethod(type, e.target.checked)}
-                                className="h-4 w-4 rounded border-line accent-brand"
-                              />
-                              {checkboxLabel}
-                            </label>
-
-                            {enabled && (type === "mtn" || type === "airtel") && (
-                              <input
-                                value={method?.number ?? ""}
-                                onChange={(e) => updatePaymentMethod(type, { number: e.target.value })}
-                                placeholder="Phone number"
-                                className="mt-2.5 w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
-                              />
-                            )}
-
-                            {enabled && type === "bank" && (
-                              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                <input
-                                  value={method?.bankName ?? ""}
-                                  onChange={(e) => updatePaymentMethod(type, { bankName: e.target.value })}
-                                  placeholder="Bank name"
-                                  className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
-                                />
-                                <input
-                                  value={method?.accountNumber ?? ""}
-                                  onChange={(e) => updatePaymentMethod(type, { accountNumber: e.target.value })}
-                                  placeholder="Account number"
-                                  className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
-                                />
-                              </div>
-                            )}
-
-                            {enabled && type === "other" && (
-                              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                <input
-                                  value={method?.label ?? ""}
-                                  onChange={(e) => updatePaymentMethod(type, { label: e.target.value })}
-                                  placeholder="Platform name (e.g. Mukuru)"
-                                  className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
-                                />
-                                <input
-                                  value={method?.number ?? ""}
-                                  onChange={(e) => updatePaymentMethod(type, { number: e.target.value })}
-                                  placeholder="Account / number"
-                                  className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand"
-                                />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <AnimatePresence mode="wait">
-                  {payoutStep === 0 ? (
-                    <motion.div
-                      key="intro"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-                      className="mx-auto max-w-xl py-10 text-center"
-                    >
-                      <p className="font-display text-2xl font-semibold tracking-tight text-ink">Get payments online!</p>
-                      <p className="mx-auto mt-2 max-w-sm text-sm text-muted">
-                        Accept rent payments straight to your bank account through your payment link.
-                      </p>
-
-                      <div className="mt-8 grid grid-cols-3 gap-4">
-                        {onlinePaymentsSteps.map(({ label, Icon }) => (
-                          <div key={label} className="flex flex-col items-center gap-3">
-                            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-soft text-brand">
-                              <Icon size={28} weight="duotone" />
-                            </span>
-                            <p className="text-xs font-medium text-ink">{label}</p>
-                          </div>
-                        ))}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setPayoutStep(1)}
-                        className="mt-8 rounded-lg bg-brand px-8 py-2.5 text-sm font-medium text-paper transition-transform hover:scale-[1.02]"
-                      >
-                        Set up
-                      </button>
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key={payoutStep}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                      className="mx-auto max-w-md py-10"
-                    >
-                      <div className="mb-5 flex items-center gap-2">
-                        {[1, 2, 3].map((s) => (
-                          <div
-                            key={s}
-                            className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${s <= payoutStep ? "bg-brand" : "bg-line"}`}
-                          />
-                        ))}
-                      </div>
-                      <p className="text-xs font-medium text-muted">Step {Math.min(payoutStep, 3)} of 3</p>
-
-                      {payoutStep === 1 && (
-                        <>
-                          <p className="mt-1 font-display text-lg font-semibold text-ink">Add your bank account</p>
-                          <p className="mt-1 text-sm text-muted">
-                            Make sure these details match your bank exactly — payouts go here automatically.
-                          </p>
-                          <div className="mt-4 space-y-3">
-                            <div>
-                              <label className="mb-1.5 block text-xs font-medium text-muted">Bank name</label>
-                              <input
-                                value={formBankName}
-                                onChange={(e) => setFormBankName(e.target.value)}
-                                placeholder="e.g. Zanaco"
-                                className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-brand"
-                              />
-                            </div>
-                            <div>
-                              <label className="mb-1.5 block text-xs font-medium text-muted">Account number</label>
-                              <input
-                                value={formAccountNumber}
-                                onChange={(e) => setFormAccountNumber(e.target.value.replace(/\D/g, ""))}
-                                placeholder="0000000000"
-                                className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-brand"
-                              />
-                            </div>
-                            <div>
-                              <label className="mb-1.5 block text-xs font-medium text-muted">Account holder name</label>
-                              <input
-                                value={formAccountHolderName}
-                                onChange={(e) => setFormAccountHolderName(e.target.value)}
-                                placeholder="Must match the bank account"
-                                className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-brand"
-                              />
-                            </div>
-                          </div>
-                          <div className="mt-5 flex gap-2">
-                            {editingBank && (
-                              <button
-                                type="button"
-                                onClick={() => setEditingBank(false)}
-                                className="flex-1 rounded-lg border border-line py-2.5 text-sm font-medium text-ink transition-colors hover:bg-mist"
-                              >
-                                Cancel
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={!formBankName.trim() || !formAccountNumber.trim() || !formAccountHolderName.trim()}
-                              onClick={() => setPayoutStep(2)}
-                              className="flex-1 rounded-lg bg-brand py-2.5 text-sm font-medium text-paper transition-transform hover:scale-[1.01] disabled:opacity-50 disabled:hover:scale-100"
-                            >
-                              Continue
-                            </button>
-                          </div>
-                        </>
-                      )}
-
-                      {payoutStep === 2 && (
-                        <>
-                          <p className="mt-1 font-display text-lg font-semibold text-ink">Confirm your details</p>
-                          <p className="mt-1 text-sm text-muted">Double-check these are correct — this is where every payout will be sent.</p>
-                          <div className="mt-4 divide-y divide-line rounded-lg border border-line">
-                            <div className="px-4 py-3">
-                              <p className="text-xs text-muted">Bank name</p>
-                              <p className="mt-0.5 text-sm font-medium text-ink">{formBankName}</p>
-                            </div>
-                            <div className="px-4 py-3">
-                              <p className="text-xs text-muted">Account number</p>
-                              <p className="mt-0.5 text-sm font-medium text-ink">{formAccountNumber}</p>
-                            </div>
-                            <div className="px-4 py-3">
-                              <p className="text-xs text-muted">Account holder</p>
-                              <p className="mt-0.5 text-sm font-medium text-ink">{formAccountHolderName}</p>
-                            </div>
-                          </div>
-                          <div className="mt-5 flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setPayoutStep(1)}
-                              className="flex-1 rounded-lg border border-line py-2.5 text-sm font-medium text-ink transition-colors hover:bg-mist"
-                            >
-                              Back
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBankName(formBankName.trim());
-                                setAccountNumber(formAccountNumber.trim());
-                                setAccountHolderName(formAccountHolderName.trim());
-                                setLencoConnected(true);
-                                if (editingBank) {
-                                  setEditingBank(false);
-                                  setPayoutStep(0);
-                                  flash("Payout details updated");
-                                } else {
-                                  setPayoutStep(3);
-                                }
-                              }}
-                              className="flex-1 rounded-lg bg-brand py-2.5 text-sm font-medium text-paper transition-transform hover:scale-[1.01]"
-                            >
-                              {editingBank ? "Save changes" : "Confirm & connect"}
-                            </button>
-                          </div>
-                        </>
-                      )}
-
-                      {payoutStep === 3 && (
-                        <>
-                          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-500">
-                            <CheckCircleIcon size={24} weight="duotone" />
-                          </span>
-                          <p className="mt-4 font-display text-lg font-semibold text-ink">You're all set</p>
-                          <p className="mt-1.5 text-sm text-muted">
-                            All rent collected through your payment link will now be paid out to {formBankName} · •••• {formAccountNumber.slice(-4)}.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setPayoutStep(0)}
-                            className="mt-5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-paper transition-transform hover:scale-[1.02]"
-                          >
-                            Done
-                          </button>
-                        </>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              )}
-            </>
-          )}
-
-          {tab === "Statutory" && (
-            <>
-              <p className="pt-5 text-xs text-muted">
-                Government-published figures that change periodically — keep these current so payroll stays accurate without a code change.
-              </p>
+              </Row>
               <Row
-                label="NAPSA insurable earnings ceiling (K/month)"
-                desc="NAPSA updates this annually. Contributions are capped at 5% of this figure."
+                stack
+                label="Property name"
+                desc={
+                  propertyNameChangesRemaining > 0
+                    ? `Used across the dashboard - tenants added on the Tenants page are assigned to this property automatically. You can change this ${propertyNameChangesRemaining} more time${propertyNameChangesRemaining === 1 ? "" : "s"}.`
+                    : "You've used all 3 name changes for this property - contact us if it needs to change again."
+                }
               >
                 <input
-                  type="number"
-                  min={0}
-                  value={napsaInsurableEarningsCeiling}
-                  onChange={(e) => { setNapsaInsurableEarningsCeiling(Math.max(0, Number(e.target.value) || 0)); flash(); }}
-                  className={fieldCls}
+                  value={propertyNameDraft}
+                  onChange={(e) => setPropertyNameDraft(e.target.value)}
+                  disabled={propertyNameChangesRemaining <= 0}
+                  className={`${fieldCls} disabled:cursor-not-allowed disabled:opacity-60`}
                 />
               </Row>
-              <Row label="Minimum wage reference (K/month)" desc="For reference when setting pay rates — not enforced automatically.">
-                <input
-                  type="number"
-                  min={0}
-                  step={0.01}
-                  value={minimumWageReference}
-                  onChange={(e) => { setMinimumWageReference(Math.max(0, Number(e.target.value) || 0)); flash(); }}
-                  className={fieldCls}
-                />
-              </Row>
-            </>
-          )}
-
-          {tab === "Notifications" && (
-            <>
-              <p className="pt-5 text-xs text-muted">Choose which events send you a push notification or email.</p>
-              {notificationRows.map((n) => (
-                <Row key={n.key} label={n.label} desc={n.desc}>
-                  <Toggle checked={notificationPrefs[n.key]} onChange={(v) => { setNotificationPref(n.key, v); flash(); }} />
-                </Row>
-              ))}
-            </>
-          )}
-
-          {tab === "Subscription" && (
-            <Row
-              label="Current plan"
-              desc={
-                subscriptionRenewsAt
-                  ? `Renews ${new Date(subscriptionRenewsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`
-                  : "No renewal date set."
-              }
-            >
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-medium text-ink">{subscriptionPlan || "—"}</span>
-                <button type="button" className="rounded-lg bg-brand px-4 py-2 text-xs font-medium text-paper">
-                  Upgrade
-                </button>
-              </div>
-            </Row>
-          )}
-
-          {tab === "Account" && (
-            <>
-              <Row label="Email address">
-                <input
-                  value={accountEmail}
-                  onChange={(e) => {
-                    setAccountEmail(e.target.value);
-                    flash();
+              <Row stack label="Address" desc="Shown on invoices, in the From section.">
+                <LocationPicker
+                  value={{ address: propertyAddress, lat: propertyCoords.lat, lng: propertyCoords.lng }}
+                  onChange={(l) => {
+                    setPropertyAddress(l.address);
+                    setPropertyCoords({ lat: l.lat, lng: l.lng });
                   }}
+                  inputClassName={fieldCls}
+                />
+              </Row>
+              </SettingsPanel>,
+    account: <SettingsPanel>
+<Row stack label="Email address" desc={accountEmail ? "Your email is locked once set, contact us if it needs to change." : undefined}>
+                <input
+                  value={accountEmail ? accountEmail : emailDraft}
+                  onChange={(e) => setEmailDraft(e.target.value)}
                   type="email"
                   placeholder="you@example.com"
-                  className={fieldCls}
+                  disabled={!!accountEmail}
+                  className={`${fieldCls} disabled:cursor-not-allowed disabled:opacity-60`}
                 />
               </Row>
-              <Row label="Password">
-                <button type="button" className="text-sm font-medium text-brand hover:underline">
+              <Row label="Password" desc="Use at least 8 characters with letters and numbers.">
+                <Button variant="secondary" size="sm" onClick={() => setChangingPassword(true)}>
                   Change password
-                </button>
+                </Button>
               </Row>
-              <Row label="Appearance" desc="Switch between light, dark, or match your device.">
+              <Row
+                label="Subscription tier"
+                desc={
+                  subscriptionRenewsAt
+                    ? `Renews ${new Date(subscriptionRenewsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}. Set by IPM at onboarding, contact us to change it.`
+                    : "Set by IPM at onboarding, contact us to change it."
+                }
+              >
+                <div className="flex flex-col items-start gap-1.5">
+                  <p className="text-xs text-muted">{currentTier.bedRange} · K{currentTier.monthlyPrice}/month</p>
+                  <TierBadge plan={subscriptionPlan} />
+                  <Button variant="outline" size="sm" className="mt-1" onClick={() => navigate("/billing")}>
+                    Manage billing
+                  </Button>
+                </div>
+              </Row>
+            </SettingsPanel>,
+    rent: <SettingsPanel>
+<Row label="Billing period" desc="Fixed at monthly - not configurable.">
+                  <p className="text-sm font-medium text-ink">{billingPeriod}</p>
+                </Row>
+                <Row label="Due date" desc="Day of the month rent is due.">
+                  <NumberStepper value={dueDay} onChange={(v) => { setDueDay(v); }} min={1} max={31} />
+                </Row>
+                <Row label="Grace period" desc="Days after the due date before rent is marked overdue.">
+                  <NumberStepper value={gracePeriodDays} onChange={(v) => { setGracePeriodDays(v); }} min={0} />
+                </Row>
+                {/* MVP: invoicing is out of scope for now. */}
+                {/* <Row
+                  label="Generate invoices"
+                  desc="Lets you pre-fill and send invoices for every tenant from the Rent page, including carried-over balances."
+                >
+                  <Toggle checked={invoicesOn} onChange={(v) => { setInvoicesOn(v); }} />
+                </Row> */}
+              </SettingsPanel>,
+    latefees: <SettingsPanel>
+<Row label="Charge late fees" desc="Automatically add a fee once a tenant's rent goes overdue. Off if this property doesn't do late fees.">
+                  <Toggle checked={lateFeeEnabled} onChange={(v) => { setLateFeeEnabled(v); }} />
+                </Row>
+                {lateFeeEnabled && (
+                  <>
+                    <Row stack label="Calculation" desc="How the late fee accrues once a charge is overdue, applied automatically each day.">
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            { v: "prorated_rent", label: "Rent ÷ days/month" },
+                            { v: "fixed", label: "Fixed per day" },
+                            { v: "percent_of_rent", label: "% of rent per day" },
+                          ] as const
+                        ).map((o) => (
+                          <button
+                            key={o.v}
+                            type="button"
+                            onClick={() => { setLateFeeMode(o.v as LateFeeMode); }}
+                            className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+                              lateFeeMode === o.v ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:bg-mist"
+                            }`}
+                          >
+                            {o.label}
+                          </button>
+                        ))}
+                      </div>
+                    </Row>
+                    {lateFeeMode === "fixed" && (
+                      <Row label="Amount per day" desc="Flat charge added for every day a tenant stays overdue.">
+                        <NumberStepper value={dailyPenaltyRate} onChange={(v) => { setDailyPenaltyRate(v); }} min={0} />
+                      </Row>
+                    )}
+                    {lateFeeMode === "percent_of_rent" && (
+                      <Row label="Percent per day" desc="Share of the tenant's monthly rent added for every day overdue.">
+                        <NumberStepper value={lateFeePercent} onChange={(v) => { setLateFeePercent(v); }} min={0} max={100} />
+                      </Row>
+                    )}
+                    {lateFeeMode === "prorated_rent" && (
+                      <Row label="Daily rate" desc="Automatically derived from each tenant's own rent — no separate rate to set.">
+                        <p className="text-sm font-medium text-muted">Rent ÷ days in month</p>
+                      </Row>
+                    )}
+                    <Row label="Cap total fee" desc="Stop the late fee from growing once it reaches a maximum.">
+                      <Toggle checked={lateFeeCapEnabled} onChange={(v) => { setLateFeeCapEnabled(v); }} />
+                    </Row>
+                    {lateFeeCapEnabled && (
+                      <Row label="Maximum fee" desc="The late fee never exceeds this amount, no matter how overdue a tenant is.">
+                        <NumberStepper value={lateFeeCapAmount ?? 0} onChange={(v) => { setLateFeeCapAmount(v); }} min={0} />
+                      </Row>
+                    )}
+                  </>
+                )}
+              </SettingsPanel>,
+    autopilot: (
+      <>
+        <SettingsPanel>
+          <Row label="Autopilot" desc="Reminders go out on a schedule and stop the moment a tenant pays. You are only told when someone needs you.">
+            <Toggle checked={autopilotEnabled} onChange={(v) => { setAutopilotEnabled(v); if (v) setEscalationEnabled(false); }} />
+          </Row>
+          {autopilotEnabled && (
+            <>
+              <Row label="Hand over to me after" desc="Days overdue, counted from the due date, before a tenant appears in Needs your attention and you get a text.">
+                <NumberStepper
+                  value={autopilotConfig.handover_day}
+                  onChange={(v) => { setAutopilotConfig({ ...autopilotConfig, handover_day: v }); }}
+                  min={3}
+                  max={60}
+                />
+              </Row>
+              <Row label="Contact the guardian" desc="Off by default. When on, the guardian gets a short message a few days after a tenant has been handed over to you, never before.">
+                <Toggle
+                  checked={autopilotConfig.guardian_enabled}
+                  onChange={(v) => { setAutopilotConfig({ ...autopilotConfig, guardian_enabled: v }); }}
+                />
+              </Row>
+              <Row label="Weekly reminder after final notice" desc="Keep sending a short reminder every 7 days until the tenant pays.">
+                <Toggle
+                  checked={autopilotConfig.weekly_repeat}
+                  onChange={(v) => { setAutopilotConfig({ ...autopilotConfig, weekly_repeat: v }); }}
+                />
+              </Row>
+            </>
+          )}
+        </SettingsPanel>
+        <div className="space-y-1.5 pt-3 text-xs text-muted">
+          <p>Schedule: a friendly reminder before the due date (see Tenant reminders), then on the due day and on days 1, 3, 7 and 14 late.</p>
+          <p>Messages are sent between 08:00 and 19:00, at most one per tenant per day. Pause a single tenant from their profile.</p>
+        </div>
+      </>
+    ),
+    reminders: (
+      <>
+        <SettingsPanel>
+<Row label="Send pre-due reminders" desc="Turn this on to automatically remind tenants by text a few days before rent is due.">
+                  <Toggle checked={preDueRemindersEnabled} onChange={(v) => { setPreDueRemindersEnabled(v); }} />
+                </Row>
+                {preDueRemindersEnabled && (
+                  <Row label="Days before rent is due" desc="How many days before the due date that first reminder goes out.">
+                    <NumberStepper value={reminderLeadDays} onChange={(v) => { setReminderLeadDays(v); }} min={0} />
+                  </Row>
+                )}
+                {autopilotEnabled ? (
+                  <Row label="Guardian contact" desc="Autopilot is on, so it decides when a guardian is contacted.">
+                    <button
+                      type="button"
+                      onClick={() => openCard("autopilot")}
+                      className="text-sm font-medium text-brand transition-colors hover:text-ink"
+                    >
+                      Open Autopilot
+                    </button>
+                  </Row>
+                ) : (
+                  <>
+                    <Row label="Escalate to guardian" desc="Turn this on to automatically text the tenant's guardian once rent is significantly overdue.">
+                      <Toggle checked={escalationEnabled} onChange={(v) => { setEscalationEnabled(v); }} />
+                    </Row>
+                    {escalationEnabled && (
+                      <Row label="Days overdue before contacting guardian" desc="How many days late rent has to be before the guardian is contacted.">
+                        <NumberStepper value={escalationDays} onChange={(v) => { setEscalationDays(v); }} min={0} />
+                      </Row>
+                    )}
+                  </>
+                )}
+                <Row stack label="Contact order" desc="Who gets reminded first when rent is due.">
+                  <div className="flex gap-2">
+                    {(["student", "guardian"] as const).map((o) => (
+                      <button
+                        key={o}
+                        type="button"
+                        onClick={() => { setContactOrder(o); }}
+                        className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+                          contactOrder === o ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:bg-mist"
+                        }`}
+                      >
+                        {o === "student" ? "Student first" : "Parent/guardian first"}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+              </SettingsPanel>
+        <p className="pt-3 text-xs text-muted">Reminders and guardian escalation are each sent at most once per billing period.</p>
+      </>
+    ),
+    tasks: <SettingsPanel>
+<Row label="Overdue rent tasks" desc="Turn this on to automatically add a task whenever a tenant falls overdue on rent.">
+                  <Toggle checked={taskOverdueRentEnabled} onChange={(v) => { setTaskOverdueRentEnabled(v); }} />
+                </Row>
+                <Row label="Stale maintenance tasks" desc="Turn this on to automatically add a task when a maintenance report has been sitting unresolved too long.">
+                  <Toggle checked={taskStaleMaintenanceEnabled} onChange={(v) => { setTaskStaleMaintenanceEnabled(v); }} />
+                </Row>
+                <Row label="Collections below target tasks" desc="Turn this on to automatically add a task when this month's collections fall short of your target.">
+                  <Toggle checked={taskCollectionsTargetEnabled} onChange={(v) => { setTaskCollectionsTargetEnabled(v); }} />
+                </Row>
+              </SettingsPanel>,
+    sms: (
+      <>
+        <SettingsPanel>
+{isPropertyOwner ? (
+                  <Row stack label="Alert phone number" desc="Where SMS alerts are sent.">
+                    <PhoneNumberInput
+                      value={notificationPhone}
+                      onChange={(v) => { setNotificationPhone(v); }}
+                    />
+                  </Row>
+                ) : (
+                  <Row
+                    stack
+                    label="Phone for texts"
+                    desc={
+                      can("alerts.operations")
+                        ? "Maintenance and tenant requests are texted to this number straight away."
+                        : "Your own number for texts, once you're given day-to-day alerts by the owner."
+                    }
+                  >
+                    <PhoneNumberInput
+                      value={myNotificationPhoneDraft}
+                      onChange={(v) => { setMyNotificationPhone(v); }}
+                    />
+                  </Row>
+                )}
+                <Row stack label="Payment summaries" desc="Get an SMS summary of new payments instead of one text per payment.">
+                  <div className="flex gap-2">
+                    {paymentSmsModes.map((m) => (
+                      <button
+                        key={m.value}
+                        type="button"
+                        onClick={() => { if (isPropertyOwner) setPaymentSmsMode(m.value); else setMyPaymentSmsMode(m.value); }}
+                        className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                          (isPropertyOwner ? paymentSmsMode : myPaymentSmsModeDraft) === m.value ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:bg-mist"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+              </SettingsPanel>
+              <div className="space-y-2 pt-3">
+                {smsNotificationRows.map((n) => (
+                  <div key={n.key} className="flex items-start justify-between gap-3 rounded-lg bg-mist px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-semibold text-ink">{n.label}</p>
+                      {n.desc && <p className="mt-1 text-xs text-muted">{n.desc}</p>}
+                    </div>
+                    <Toggle
+                      checked={(isPropertyOwner ? smsNotificationPrefs : mySmsPrefsDraft)[n.key] ?? true}
+                      onChange={(v) => { if (isPropertyOwner) setSmsNotificationPref(n.key, v); else setMySmsPref(n.key, v); }}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {isPropertyOwner && (
+                <>
+                  <p className="pt-5 text-sm font-semibold text-ink">Reports and alerts</p>
+                  <div className="mt-2 space-y-2">
+                    <div className="flex items-start justify-between gap-3 rounded-lg bg-mist px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold text-ink">Weekly report</p>
+                        <p className="mt-1 text-xs text-muted">Every Monday at 08:00 we text you a short summary with a link to the full report.</p>
+                      </div>
+                      <Toggle checked={reportWeeklyEnabled} onChange={(v) => { setReportWeeklyEnabled(v); }} />
+                    </div>
+                    <div className="flex items-start justify-between gap-3 rounded-lg bg-mist px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold text-ink">Monthly report</p>
+                        <p className="mt-1 text-xs text-muted">On the last day of each month we text you and email you the full report.</p>
+                      </div>
+                      <Toggle checked={reportMonthlyEnabled} onChange={(v) => { setReportMonthlyEnabled(v); }} />
+                    </div>
+                    <div className="flex items-start justify-between gap-3 rounded-lg bg-mist px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold text-ink">Also text me every maintenance request</p>
+                        <p className="mt-1 text-xs text-muted">
+                          Your manager gets these first. Turn this on to get a copy too. If you have no manager with a phone, you always get them.
+                        </p>
+                      </div>
+                      <Toggle checked={opsSmsOwnerCopy} onChange={(v) => { setOpsSmsOwnerCopy(v); }} />
+                    </div>
+                    <div className="flex items-start justify-between gap-3 rounded-lg bg-mist px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold text-ink">Text me about payouts</p>
+                        <p className="mt-1 text-xs text-muted">
+                          We text you when a team member requests a payout, and when any payout completes or fails. Emails are always sent.
+                        </p>
+                      </div>
+                      <Toggle checked={payoutSmsEnabled} onChange={(v) => { setPayoutSmsEnabled(v); }} />
+                    </div>
+                  </div>
+                  {!notificationPhone.trim() && (
+                    <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                      Add an alert phone number above, otherwise no texts can be sent.
+                    </p>
+                  )}
+                </>
+              )}
+      </>
+    ),
+    tenantmsgs: <SettingsPanel>
+<Row label="Welcome SMS for new tenants" desc="Turn this on to automatically text a new tenant their portal link as soon as they're added.">
+                  <Toggle checked={sendOnboardingSms} onChange={(v) => { setSendOnboardingSms(v); }} />
+                </Row>
+                <Row label="Payment receipt SMS" desc="Turn this on to automatically text a tenant a receipt after every online payment. Payments you log by hand never send a text.">
+                  <Toggle checked={sendPaymentReceiptSms} onChange={(v) => { setSendPaymentReceiptSms(v); }} />
+                </Row>
+              </SettingsPanel>,
+    appearance: <SettingsPanel>
+<Row stack label="Appearance" desc="Switch between light, dark, or match your device.">
                 <ThemeSwitcher />
               </Row>
               <Row label="Sign out" desc="You'll need to sign in again on this device.">
-                <button
-                  type="button"
-                  onClick={() => navigate("/sign-in")}
-                  className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
-                >
+                <Button variant="danger" onClick={() => navigate("/sign-in")}>
                   Sign out
-                </button>
+                </Button>
               </Row>
-            </>
-          )}
-    </>
-  );
+            </SettingsPanel>,
+  };
+
+  const openMeta = openKey ? cardGroups.flatMap((g) => g.cards).find((c) => c.key === openKey)! : null;
+  // Team manages its own API calls per action (invite/edit/resend/remove) rather than the
+  // stage-then-Save-changes draft pattern every other card uses, so it gets a single "Done" footer.
+  const selfManagedCards: CardKey[] = ["appearance"];
 
   return (
     <>
-      {!sectionOpen ? (
-        <>
-          <PageHeader title="Settings" />
-          <div className="px-4 pb-10 sm:px-8">
-            <div className="grid grid-cols-1 gap-x-8 gap-y-7 py-2 sm:grid-cols-2 lg:grid-cols-3">
-              {tabs.map((t) => {
-                const Icon = tabIcon[t];
-                const linkLabel = t === "Online payments" ? (lencoConnected ? "Manage" : "Set up") : "Manage";
+      <PageHeader title="Settings" description="Manage your property, billing, and account preferences." />
+
+      <div className="space-y-8 px-4 pt-6 pb-10 sm:px-8">
+        {visibleCardGroups.map((g) => (
+          <section key={g.label}>
+            <SectionLabel>{g.label}</SectionLabel>
+            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {g.cards.map((c) => {
+                const CardIcon = c.icon;
+                if (c.key === "autopilot") {
+                  // Same card as the others, in the brand colour so the headline feature stands out.
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => openCard(c.key)}
+                      className="group flex h-full flex-col rounded-lg border border-brand bg-brand p-5 text-left text-white transition-colors hover:bg-brand/95"
+                    >
+                      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/15 text-white">
+                        <CardIcon size={20} weight="fill" />
+                      </span>
+                      <p className="mt-3 text-sm font-semibold">{c.title}</p>
+                      <p className="mt-1 text-xs leading-5 text-white/80">{c.desc}</p>
+                      <span className="mt-auto flex items-center justify-between gap-2 pt-3">
+                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white">
+                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${autopilotEnabled ? "bg-emerald-300" : "bg-white/50"}`} />
+                          <span className="truncate">{summaries[c.key]}</span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
+                          Edit
+                          <ArrowRight size={12} weight="bold" />
+                        </span>
+                      </span>
+                    </button>
+                  );
+                }
+                if (c.key === "tour") {
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => startProductTour()}
+                      className="group flex h-full flex-col rounded-lg border border-line bg-paper p-5 text-left transition-colors hover:border-ink/20 hover:bg-mist/30"
+                    >
+                      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                        <CardIcon size={20} weight="duotone" />
+                      </span>
+                      <p className="mt-3 text-sm font-semibold text-ink">{c.title}</p>
+                      <p className="mt-1 text-xs leading-5 text-muted">{c.desc}</p>
+                      <span className="mt-auto flex items-center justify-end gap-2 pt-3">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand opacity-0 transition-opacity group-hover:opacity-100">
+                          Start
+                          <ArrowRight size={12} weight="bold" />
+                        </span>
+                      </span>
+                    </button>
+                  );
+                }
+                if (c.to) {
+                  const linkTo = c.to;
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => navigate(linkTo)}
+                      className="group flex h-full flex-col rounded-lg border border-line bg-paper p-5 text-left transition-colors hover:border-ink/20 hover:bg-mist/30"
+                    >
+                      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                        <CardIcon size={20} weight="duotone" />
+                      </span>
+                      <p className="mt-3 text-sm font-semibold text-ink">{c.title}</p>
+                      <p className="mt-1 text-xs leading-5 text-muted">{c.desc}</p>
+                      <span className="mt-auto flex items-center justify-end gap-2 pt-3">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand opacity-0 transition-opacity group-hover:opacity-100">
+                          Open
+                          <ArrowRight size={12} weight="bold" />
+                        </span>
+                      </span>
+                    </button>
+                  );
+                }
                 return (
                   <button
-                    key={t}
+                    key={c.key}
                     type="button"
-                    onClick={() => openTab(t)}
-                    className="group flex flex-col items-start rounded-lg text-left transition-colors hover:bg-mist -m-2 p-2"
+                    onClick={() => openCard(c.key as CardKey)}
+                    className="group flex h-full flex-col rounded-lg border border-line bg-paper p-5 text-left transition-colors hover:border-ink/20 hover:bg-mist/30"
                   >
-                    <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                      <Icon size={17} weight="duotone" className="text-muted" />
-                      {t}
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-muted">{tabDescription[t]}</p>
-                    <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-brand">
-                      {linkLabel}
-                      <CaretRightIcon size={11} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
+                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                      <CardIcon size={20} weight="duotone" />
+                    </span>
+                    <p className="mt-3 text-sm font-semibold text-ink">{c.title}</p>
+                    <p className="mt-1 text-xs leading-5 text-muted">{c.desc}</p>
+                    <span className="mt-auto flex items-center justify-between gap-2 pt-3">
+                      {c.key === "account" ? (
+                        <TierBadge plan={subscriptionPlan} size="sm" />
+                      ) : (
+                        <span className="truncate rounded-full bg-mist px-2.5 py-1 text-[11px] font-medium text-ink">{summaries[c.key as CardKey]}</span>
+                      )}
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand opacity-0 transition-opacity group-hover:opacity-100">
+                        Edit
+                        <ArrowRight size={12} weight="bold" />
+                      </span>
                     </span>
                   </button>
                 );
               })}
             </div>
-          </div>
-        </>
-      ) : (
-        <>
-          {/* Selected section replaces the list entirely — back returns to the list, not a split view */}
-          <div className="bg-paper px-4 pt-5 pb-6 sm:px-8">
-            <button
-              type="button"
-              onClick={goToList}
-              className="flex items-center gap-2 font-display text-xl font-semibold tracking-tight text-brand"
-            >
-              <ArrowLeftIcon size={20} weight="bold" />
-              {tab}
-            </button>
-          </div>
-          <div className={`px-4 pb-10 sm:px-8 ${onlinePaymentsWizard ? "" : "max-w-3xl"}`}>{detail}</div>
-        </>
-      )}
+          </section>
+        ))}
+      </div>
 
       <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.15 }}
-            className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-xs font-medium text-paper shadow-card"
+        {changingPassword && (
+          <ChangePasswordModal
+            onClose={() => setChangingPassword(false)}
+            onDone={() => {
+              setChangingPassword(false);
+              showToast("Password updated", "success");
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {openKey && openMeta && (
+          <Modal
+            key={openKey}
+            onClose={closeCard}
+            title={openMeta.title}
+            description={openMeta.desc}
+            icon={<openMeta.icon size={20} weight="duotone" />}
+            maxWidth="max-w-md"
+            footer={
+              selfManagedCards.includes(openKey) ? (
+                <Button variant="primary" onClick={closeCard} className="w-full py-2.5 text-[14px]">
+                  Done
+                </Button>
+              ) : (
+                <div className="flex justify-end gap-2.5">
+                  <Button variant="secondary" onClick={closeCard} disabled={saving}>
+                    Cancel
+                  </Button>
+                  <Button variant="primary" onClick={() => void saveCard()} disabled={!dirty || saving}>
+                    {saving ? "Saving…" : "Save changes"}
+                  </Button>
+                </div>
+              )
+            }
           >
-            {toast}
-          </motion.div>
+            {cardContent[openKey]}
+          </Modal>
         )}
       </AnimatePresence>
     </>

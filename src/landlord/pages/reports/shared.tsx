@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from "react";
+import { isResident } from "../../../lib/tenants";
 import {
   DownloadSimple,
   Phone,
@@ -7,6 +8,8 @@ import {
 } from "@phosphor-icons/react";
 import { useRoomsView, roomLabel } from "../../RoomsContext";
 import { useTenants, type PaymentStatus, type Tenant } from "../../TenantsContext";
+import { calcTotalOwed } from "../../invoiceUtils";
+import Button from "../../components/Button";
 
 export function DownloadIcon() {
   return <DownloadSimple size={14} weight="bold" />;
@@ -44,14 +47,10 @@ export function ReportCard({
           <p className="font-display text-lg font-semibold tracking-tight text-ink">{title}</p>
           <p className="mt-0.5 text-xs text-muted">For: {audience}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-mist"
-        >
+        <Button variant="secondary" size="sm" onClick={() => window.print()} className="shrink-0 gap-1.5">
           <DownloadIcon />
           Download PDF
-        </button>
+        </Button>
       </div>
       <div className="mt-4">{children}</div>
     </div>
@@ -71,6 +70,7 @@ export type BedRow = {
   bed: string;
   tenant: string | null;
   tenantId: string | null;
+  portalToken: string | null;
   rent: number;
   status: BedStatus;
 };
@@ -89,6 +89,7 @@ export function useBedRoll(): BedRow[] {
           bed: room.beds.length > 1 ? `Bed ${String.fromCharCode(65 + i)}` : "—",
           tenant: occupant?.name ?? null,
           tenantId: occupant?.id ?? null,
+          portalToken: occupant?.portalToken ?? null,
           rent: occupant?.rentAmount ?? room.typeConfig.rent,
           status: occupant ? occupant.status : "vacant",
         });
@@ -101,6 +102,7 @@ export function useBedRoll(): BedRow[] {
 export type ArrearsRow = {
   id: string;
   tenantId: string;
+  portalToken?: string;
   tenant: string;
   room: string;
   daysOverdue: number;
@@ -116,16 +118,17 @@ export function useArrears(): ArrearsRow[] {
   return useMemo(
     () =>
       tenants
-        .filter((t): t is Tenant => t.active && (t.status === "overdue" || t.status === "unpaid"))
+        .filter((t): t is Tenant => isResident(t) && (t.status === "overdue" || t.status === "unpaid"))
         .map((t) => {
           const contact = t.emergencyContacts[0];
           return {
             id: t.id,
             tenantId: t.id,
+            portalToken: t.portalToken,
             tenant: t.name,
             room: t.room,
             daysOverdue: t.daysOverdue ?? 0,
-            owed: t.owedAmount,
+            owed: calcTotalOwed(t),
             contactName: contact?.name ?? "—",
             contactPhone: contact?.phones[0] ?? "",
           };

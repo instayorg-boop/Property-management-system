@@ -1,5 +1,7 @@
 import { useState } from "react";
 import Modal from "./Modal";
+import Button from "./Button";
+import DatePicker from "./DatePicker";
 import type { DepositStatus, Tenant } from "../TenantsContext";
 
 function todayISO() {
@@ -26,14 +28,14 @@ export default function MoveOutModal({
       onClose={onClose}
       maxWidth="max-w-md"
       title="Move out tenant"
-      description={`${tenant.name} · ${tenant.room}`}
+      description={`Marks ${tenant.name} inactive and frees up ${tenant.room}. Their payment history stays on record.`}
       footer={
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-mist">
+          <Button variant="secondary" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             onClick={() => {
               const resolutionNote =
                 note.trim() ||
@@ -44,22 +46,16 @@ export default function MoveOutModal({
                     : "Partially refunded — no reason given.");
               onConfirm({ moveOutDate: new Date(moveOutDate).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), depositStatus, depositResolutionNote: resolutionNote });
             }}
-            className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-paper"
           >
             Confirm move out
-          </button>
+          </Button>
         </div>
       }
     >
       <div className="space-y-4">
         <div>
           <label className="mb-1.5 block text-xs font-medium text-muted">Move-out date</label>
-          <input
-            type="date"
-            value={moveOutDate}
-            onChange={(e) => setMoveOutDate(e.target.value)}
-            className="w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-brand"
-          />
+          <DatePicker value={moveOutDate} onChange={setMoveOutDate} />
         </div>
         <div>
           <label className="mb-1.5 block text-xs font-medium text-muted">Deposit outcome</label>
@@ -85,7 +81,7 @@ export default function MoveOutModal({
             onChange={(e) => setNote(e.target.value)}
             rows={2}
             placeholder={depositStatus === "Refunded" ? "Optional — e.g. no damage, full deposit returned." : "e.g. K200 deducted for cleaning."}
-            className="w-full resize-none rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-brand"
+            className="w-full resize-none rounded-lg border border-transparent bg-mist px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand/30"
           />
         </div>
       </div>
