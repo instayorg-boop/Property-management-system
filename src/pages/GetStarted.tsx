@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { Eye, EyeSlash } from "@phosphor-icons/react";
 import { signUp } from "../lib/auth";
 
 function GoogleIcon() {
@@ -31,6 +32,7 @@ export default function GetStarted() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [checkEmail, setCheckEmail] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,16 +154,27 @@ export default function GetStarted() {
                   <label htmlFor="password" className="mb-1 block text-[11px] font-medium text-muted">
                     Password
                   </label>
-                  <input
-                    id="password"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-[13px] outline-none transition-colors focus:border-brand"
-                  />
+                  <div className="relative">
+                    <input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full rounded-lg border border-line bg-paper px-3 py-2 pr-9 text-[13px] outline-none transition-colors focus:border-brand"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted hover:text-ink"
+                      tabIndex={-1}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? <EyeSlash size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
                 </div>
 
                 <button
